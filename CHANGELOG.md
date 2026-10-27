@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Lease local devices with `mobile_lease_device`, `mobile_renew_lease`, `mobile_release_lease` and `mobile_list_leases`, so several agents on one machine can share its devices without driving the same one. A lease handle works as the `device` of every tool, and devices nobody leased work as before
+
 ## [1.0.23](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.23) (2026-12-17)
 * Chore: Upgrade `mobilewright` to 1.3.0, which brings mobilecli 1.0.29 ([#613](https://github.com/mobile-next/mobile-mcp/pull/613))
 * Fix: `mobile_type_keys` and `mobile_clipboard` send text that starts with a dash ([#591](https://github.com/mobile-next/mobile-mcp/pull/591)), thanks to [@opfrags](https://github.com/opfrags)
