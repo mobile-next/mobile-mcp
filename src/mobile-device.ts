@@ -122,9 +122,9 @@ export class MobileDevice implements Robot {
 		this.mobilecli = new Mobilecli();
 	}
 
-	private runCommand(args: string[]): string {
+	private runCommand(args: string[], timeoutMs?: number): string {
 		const fullArgs = [...args, "--device", this.deviceId];
-		return this.mobilecli.executeCommand(fullArgs);
+		return this.mobilecli.executeCommand(fullArgs, timeoutMs);
 	}
 
 	// user text goes after "--" so values like "-5" or "- item" are not parsed as mobilecli flags
@@ -132,8 +132,8 @@ export class MobileDevice implements Robot {
 		return this.mobilecli.executeCommand([...args, "--device", this.deviceId, "--", text]);
 	}
 
-	private runJsonCommand<T>(args: string[]): T {
-		const output = this.runCommand(args);
+	private runJsonCommand<T>(args: string[], timeoutMs?: number): T {
+		const output = this.runCommand(args, timeoutMs);
 		try {
 			return JSON.parse(output) as T;
 		} catch {
@@ -336,8 +336,8 @@ export class MobileDevice implements Robot {
 		this.runCommand(["io", "longpress", ref, "--duration", `${Math.round(duration)}`]);
 	}
 
-	public async getElementsOnScreen(): Promise<ScreenElement[]> {
-		const response = this.runJsonCommand<DumpUIResponse>(["dump", "ui"]);
+	public async getElementsOnScreen(timeoutMs?: number): Promise<ScreenElement[]> {
+		const response = this.runJsonCommand<DumpUIResponse>(["dump", "ui"], timeoutMs);
 		const elements = response.data?.elements;
 
 		if (!elements) {
