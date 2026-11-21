@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { EventEmitter } from "node:events";
 
 import { MobileDevice } from "../src/mobile-device";
+import { INSTALL_TIMEOUT_MS } from "../src/mobilecli";
 import { ActionableError, ScreenshotOptions } from "../src/robot";
 
 function createMockMobileDevice(mockResponse: string): { device: MobileDevice; calls: string[][] } {
@@ -375,6 +376,29 @@ test.describe("MobileDevice", () => {
 			child.stderr.emit("data", Buffer.from("no such device"));
 
 			await expect(pending).rejects.toThrow("no such device");
+		});
+	});
+
+	test.describe("command time limits", () => {
+
+		const timeLimitUsedFor = async (action: (device: MobileDevice) => Promise<void>): Promise<number | undefined> => {
+			const device = new MobileDevice("test-device");
+			const timeLimits: (number | undefined)[] = [];
+			(device as any).mobilecli.executeCommand = function(_args: string[], timeoutMs?: number): string {
+				timeLimits.push(timeoutMs);
+				return GESTURE_OK;
+			};
+
+			await action(device);
+			return timeLimits[0];
+		};
+
+		test("installing an app gets the long install limit", async () => {
+			expect(await timeLimitUsedFor(device => device.installApp("/tmp/app.apk"))).toBe(INSTALL_TIMEOUT_MS);
+		});
+
+		test("a tap does not ask for a longer limit", async () => {
+			expect(await timeLimitUsedFor(device => device.tap(10, 20))).toBeUndefined();
 		});
 	});
 });
