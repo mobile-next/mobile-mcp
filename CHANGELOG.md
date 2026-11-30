@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Taps, swipes, typing, button presses, `mobile_open_url` and `mobile_launch_app` wait for the screen to settle and report what changed: nothing, new content, a new screen, a dialog, or a scroll, plus what received the touch, the typed field's value and a short diff of elements. Turn it off with `feedback: false` or `MOBILEMCP_ACTION_FEEDBACK=0` ([#535](https://github.com/mobile-next/mobile-mcp/pull/535))
+
 ## [1.0.21](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.21) (2026-11-30)
 * Chore: Upgrade `mobilewright` to 0.0.73, which brings mobilecli 1.0.25 ([#583](https://github.com/mobile-next/mobile-mcp/pull/583))
 * Fix: iOS real devices report device info without the agent installed ([mobilecli#604](https://github.com/mobile-next/mobilecli/pull/604))
