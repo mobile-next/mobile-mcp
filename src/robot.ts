@@ -127,6 +127,11 @@ export interface Robot {
 	clearAppData?(packageName: string): Promise<void>;
 
 	/**
+	 * Replace the text of the focused text field; an empty string clears it. Optional, not all robots support it.
+	 */
+	fillText?(text: string): Promise<void>;
+
+	/**
 	 * Override the GPS location reported by the device. Optional, not all robots support it.
 	 */
 	setLocation?(latitude: number, longitude: number): Promise<void>;

@@ -286,6 +286,10 @@ export class MobileDevice implements Robot {
 		this.runCommand(["io", "text", text]);
 	}
 
+	public async fillText(text: string): Promise<void> {
+		this.runCommand(["io", "fill", text]);
+	}
+
 	public async pressButton(button: Button): Promise<void> {
 		this.runCommand(["io", "button", button]);
 	}

@@ -134,6 +134,7 @@ How we help to scale mobile automation:
 
 ### Input & Navigation
 - **`mobile_type_keys`** - Type text into focused elements with optional submit
+- **`mobile_fill_text`** - Replace or clear the text of the focused field
 - **`mobile_press_button`** - Press device buttons (HOME, BACK, VOLUME_UP/DOWN, ENTER, etc.)
 - **`mobile_open_url`** - Open http/https URLs in the device browser
 
