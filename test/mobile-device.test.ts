@@ -268,6 +268,30 @@ test.describe("MobileDevice", () => {
 		});
 	});
 
+	test.describe("fill text", () => {
+
+		test("fillText should call mobilecli io fill with the text", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("hello");
+
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", "hello"]);
+		});
+
+		test("fillText with an empty string should clear the field", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("");
+
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", ""]);
+		});
+
+		test("fillText should pass text that looks like a flag after the -- terminator", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("--help");
+
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", "--help"]);
+		});
+	});
+
 	test.describe("launch app", () => {
 
 		test("launchApp without options should call mobilecli apps launch with only the package", async () => {

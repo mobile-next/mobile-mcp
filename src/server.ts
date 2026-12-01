@@ -1008,6 +1008,26 @@ export const createMcpServer = (): McpServer => {
 	);
 
 	tool(
+		"mobile_fill_text",
+		"Fill Text",
+		"Replace all text in the focused text field with the given text. Pass an empty string to clear the field. Tap the field first to focus it. Fails if no text field has focus.",
+		{
+			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
+			text: z.string().describe("The text that replaces the field's contents; an empty string clears it"),
+		},
+		{ readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+		async ({ device, text }) => {
+			const robot = getRobotFromDevice(device);
+			if (!robot.fillText) {
+				throw new ActionableError("Filling text is not supported in legacy robot mode");
+			}
+
+			await robot.fillText(text);
+			return text === "" ? "Cleared the focused text field" : `Filled the focused text field with: ${text}`;
+		}
+	);
+
+	tool(
 		"mobile_save_screenshot",
 		"Save Screenshot",
 		"Save a screenshot of the mobile device to a file",
