@@ -1015,7 +1015,7 @@ export const createMcpServer = (): McpServer => {
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			text: z.string().describe("The text that replaces the field's contents; an empty string clears it"),
 		},
-		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+		{ readOnlyHint: false, destructiveHint: true, openWorldHint: true },
 		async ({ device, text }) => {
 			const robot = getRobotFromDevice(device);
 			if (!robot.fillText) {
