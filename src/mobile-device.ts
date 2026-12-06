@@ -89,6 +89,7 @@ interface WebviewResponse<T> {
 
 interface FailedCommand extends Error {
 	stdout: string;
+	code?: string;
 }
 
 const CURRENT_PAGE_EXPRESSION = "({ url: location.href, title: document.title })";
@@ -97,6 +98,9 @@ const CURRENT_PAGE_EXPRESSION = "({ url: location.href, title: document.title })
 const PAGE_IDENTITY_EXPRESSION = "performance.timeOrigin + ' ' + location.href";
 const PAGE_CHANGE_TIMEOUT_MS = 10000;
 const PAGE_CHANGE_POLL_MS = 200;
+
+// longer than the 30 seconds mobilecli itself waits for a page
+const WEBVIEW_TIMEOUT_MS = 45000;
 
 // cuts the content inside the page, so a large page never has to leave the device
 const pageContentExpression = ({ selector, format, maxLength }: PageContentOptions): string => {
@@ -117,6 +121,10 @@ const isFailedCommand = (error: unknown): error is FailedCommand => {
 // mobilecli exits 1 on failure, but still prints {"status": "error", "error": "..."} to stdout
 const describeMobilecliFailure = (error: unknown): string => {
 	if (isFailedCommand(error)) {
+		if (error.code === "ETIMEDOUT") {
+			return "mobilecli did not answer in time";
+		}
+
 		try {
 			const response: { error?: string } = JSON.parse(error.stdout);
 			if (response.error) {
@@ -402,9 +410,9 @@ export class MobileDevice implements Robot {
 	}
 
 	// the arguments come after "--", so one that starts with a dash is not parsed as a flag
-	private runWebviewCommand<T>(command: string, args: string[]): T {
+	private runWebviewCommand<T>(command: string, args: string[], timeoutMs: number = WEBVIEW_TIMEOUT_MS): T {
 		try {
-			const output = this.mobilecli.executeCommand(["webview", command, "--device", this.deviceId, "--", ...args]);
+			const output = this.mobilecli.executeCommand(["webview", command, "--device", this.deviceId, "--", ...args], timeoutMs);
 			const response: WebviewResponse<T> = JSON.parse(output);
 			return response.data;
 		} catch (error: unknown) {
@@ -412,17 +420,17 @@ export class MobileDevice implements Robot {
 		}
 	}
 
-	private identifyPage(tabId: string): string {
-		return this.runWebviewCommand<string>("eval", [tabId, PAGE_IDENTITY_EXPRESSION]);
+	private identifyPage(tabId: string, timeoutMs?: number): string {
+		return this.runWebviewCommand<string>("eval", [tabId, PAGE_IDENTITY_EXPRESSION], timeoutMs);
 	}
 
 	// safari returns from back, forward and reload while the previous page is still
 	// there, and that page counts as loaded
 	private async waitForPageToChange(tabId: string, previousPage: string, action: string): Promise<void> {
 		const deadline = Date.now() + PAGE_CHANGE_TIMEOUT_MS;
-		while (Date.now() < deadline) {
+		for (let remainingMs = PAGE_CHANGE_TIMEOUT_MS; remainingMs > 0; remainingMs = deadline - Date.now()) {
 			try {
-				if (this.identifyPage(tabId) !== previousPage) {
+				if (this.identifyPage(tabId, remainingMs) !== previousPage) {
 					return;
 				}
 			} catch {
