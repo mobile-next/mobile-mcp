@@ -101,6 +101,19 @@ export interface BrowserPage {
 
 export type TabNavigation = { action: "goto"; url: string } | { action: "back" | "forward" | "reload" };
 
+export interface PageContentOptions {
+	selector?: string;
+	format: "text" | "html";
+	maxLength: number;
+}
+
+export interface PageContent {
+	content: string;
+	// of the whole content, before it was cut to maxLength
+	length: number;
+	matches: number;
+}
+
 export interface Robot {
 	/**
 	 * Get the screen size of the device in pixels.
@@ -268,6 +281,11 @@ export interface Robot {
 	 * Navigate a browser tab, and wait for the page to load. mobilecli only.
 	 */
 	navigateBrowserTab?(tabId: string, navigation: TabNavigation): Promise<BrowserPage>;
+
+	/**
+	 * Read the page in a browser tab, or the elements in it that match a css selector. mobilecli only.
+	 */
+	getBrowserContent?(tabId: string, options: PageContentOptions): Promise<PageContent>;
 
 	/**
 	 * Change the screen orientation of the device.

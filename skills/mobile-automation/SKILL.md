@@ -33,6 +33,16 @@ prefixed `mobile_`.
    animate; if the expected element is not there yet, wait briefly and check
    again rather than tapping blind.
 
+## Web pages
+
+Open a page with `mobile_open_url`. Tap and type in it as in an app:
+`mobile_list_elements_on_screen` lists the page's fields, buttons and links.
+
+In Safari (iOS) and Chrome (Android), `mobile_browser_list_tabs` returns the id
+of the visible tab. Pass it to `mobile_browser_navigate` to go to a URL, back,
+forward or reload without opening a new tab, and to `mobile_browser_get_content`
+to read text that is not on screen.
+
 ## Tips
 
 - Click the **center** of an element's bounds, not its top-left corner.

@@ -129,6 +129,7 @@ npx @mobilenext/mobile-mcp@latest install
 支持 iOS 上的 Safari 和 Android 上的 Chrome。浏览器必须位于前台，且只有可见的标签页会响应。要在页面中点击和输入，请使用上面的屏幕交互工具。在 iPhone 真机上，请打开 **设置 > App > Safari 浏览器 > 高级 > 网页检查器**。暂不支持远程设备。
 - **`mobile_browser_list_tabs`** - 列出浏览器中打开的标签页
 - **`mobile_browser_navigate`** - 在标签页中打开 URL、后退、前进或重新加载，并等待页面加载完成
+- **`mobile_browser_get_content`** - 读取整个页面或匹配 CSS 选择器的元素的文本或 HTML，包括屏幕外的内容
 
 ### 日志与崩溃报告
 - **`mobile_get_device_logs`** - 采集设备实时日志（Android 上为 logcat，iOS 上为 unified log），可选择保存到文件

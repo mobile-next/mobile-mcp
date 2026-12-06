@@ -141,6 +141,7 @@ How we help to scale mobile automation:
 Safari on iOS and Chrome on Android. The browser must be in the foreground, and only the visible tab responds. To tap and type in a page, use the screen interaction tools above. On a real iPhone, turn on **Settings > Apps > Safari > Advanced > Web Inspector**. Remote devices are not supported yet.
 - **`mobile_browser_list_tabs`** - List the open browser tabs
 - **`mobile_browser_navigate`** - Go to a URL, go back, go forward or reload in a tab, and wait for the page to load
+- **`mobile_browser_get_content`** - Read the text or HTML of the page, or of the elements that match a CSS selector, including what is not on screen
 
 ### Logs & Crash Reports
 - **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, unified log on iOS), optionally saved to a file

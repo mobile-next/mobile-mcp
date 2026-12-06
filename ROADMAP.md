@@ -8,7 +8,6 @@ This is a living document of planned and in-progress features. Items are roughly
 | **Pinch to zoom** | Pinch-in and pinch-out gesture support for zooming in and out. | Planned |
 | **WebView support** | Inspect and interact with WebView content inside native apps. | Planned |
 | **Flutter UI support** | Dump Flutter widget trees with semantics and element types, so agents see Flutter apps like native ones. | Planned |
-| **Browser support** | Drive the on-device browser, Safari on iOS and Chrome on Android, alongside native apps. | Planned |
 | **Device settings** | Toggle dark mode, override the timezone, and switch wifi and airplane mode to test offline behaviour. | Planned |
 
 ## Done Done
@@ -17,6 +16,7 @@ Shipped in 2026, most recent first.
 
 | Feature | Description | Date |
 |---|---|---|
+| **Browser support** | List tabs, navigate and read pages in the on-device browser, Safari on iOS and Chrome on Android. | 2026-12-06 |
 | **App launch options** | Launch an app with custom arguments (intent extras on Android) and environment variables (iOS). | 2026-10-18 |
 | **Clear app storage** | Clear an app's cache and documents between runs (Android and iOS Simulator). | 2026-10-18 |
 | **Streamable HTTP support** | `--listen` serves MCP Streamable HTTP on `/mcp` (stateless). Replaces deprecated SSE on `/mcp`. | 2026-09-11 |
