@@ -129,6 +129,7 @@ npx @mobilenext/mobile-mcp@latest install
 iOS の Safari と Android の Chrome に対応しています。ブラウザがフォアグラウンドにある必要があり、応答するのは表示中のタブだけです。ページ内のタップや入力には、上記の画面操作ツールを使用します。iPhone 実機では **設定 > アプリ > Safari > 詳細 > Web インスペクタ** をオンにしてください。リモートデバイスにはまだ対応していません。
 - **`mobile_browser_list_tabs`** - 開いているブラウザのタブを一覧表示します
 - **`mobile_browser_navigate`** - タブで URL への移動、戻る、進む、再読み込みを行い、ページの読み込みを待ちます
+- **`mobile_browser_get_content`** - ページ全体、または CSS セレクターに一致する要素のテキストか HTML を、画面外の部分も含めて読み取ります
 
 ### ログとクラッシュレポート
 - **`mobile_get_device_logs`** - デバイスのライブログを収集します（Android は logcat、iOS は unified log）。ファイルへの保存も可能です

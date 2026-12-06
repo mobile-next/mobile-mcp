@@ -37,6 +37,7 @@ const ALLOWED_RECORDING_EXTENSIONS = [".mp4"];
 const isTelemetryDisabled = (): boolean => !!process.env.MOBILEMCP_DISABLE_TELEMETRY || process.env.DO_NOT_TRACK === "1";
 const ALLOWED_APP_EXTENSIONS = [".apk", ".ipa", ".zip", ".app"];
 const LOGIN_PROMPT_TIMEOUT_MS = 15000;
+const MAX_BROWSER_CONTENT_LENGTH = 20000;
 const NO_BROWSER_HINT = "Safari (iOS) or Chrome (Android) must be in the foreground, use mobile_open_url to open a page";
 const NO_LOCAL_DEVICES_HINT =
 	"No local device, simulator or emulator is available. Real devices are available from the remote cloud fleet, which has a free tier. " +
@@ -107,7 +108,9 @@ Each call is a device round-trip. Group known sequences (tap, type, tap) into
 mobile_batch_commands instead of issuing them one at a time.
 
 Prefer mobile_launch_app to open an app, and mobile_open_url to open a web page,
-over navigating through the UI. mobile_open_url only accepts http:// and
+over navigating through the UI. In Safari or Chrome, tap and type in the page with
+the same tools as in an app. Use the mobile_browser_* tools to list tabs, to navigate
+in a tab, and to read text that is not on screen. mobile_open_url only accepts http:// and
 https:// URLs unless the server was started with MOBILEMCP_ALLOW_UNSAFE_URLS=1,
 so do not rely on it for app deep links.`;
 
@@ -1016,6 +1019,36 @@ export const createMcpServer = (): McpServer => {
 
 			const page = await robot.navigateBrowserTab(tab, navigation);
 			return `Page is now title=${JSON.stringify(page.title)} url=${page.url}`;
+		}
+	);
+
+	tool(
+		"mobile_browser_get_content",
+		"Get Browser Page Content",
+		`Read the page in an open browser tab, including the parts that are not on screen. Returns at most ${MAX_BROWSER_CONTENT_LENGTH} characters, use selector to read one part of a long page. To tap or type in the page, use mobile_list_elements_on_screen instead.`,
+		{
+			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
+			tab: z.string().describe("The id of a visible tab from mobile_browser_list_tabs"),
+			selector: z.string().optional().describe("CSS selector of the elements to read, e.g. \"main\" or \"[data-testid='total']\". Defaults to the whole page"),
+			format: z.enum(["text", "html"]).default("text").describe("\"text\" (default) is the text a user can read, \"html\" is the markup"),
+		},
+		{ readOnlyHint: true, openWorldHint: true },
+		async ({ device, tab, selector, format }) => {
+			const robot = getRobotFromDevice(device);
+			if (!robot.getBrowserContent) {
+				throw new ActionableError("Browser tools are not supported in legacy robot mode");
+			}
+
+			const page = await robot.getBrowserContent(tab, { selector, format, maxLength: MAX_BROWSER_CONTENT_LENGTH });
+			if (page.matches === 0) {
+				throw new ActionableError(`No element on the page matches the selector ${selector}`);
+			}
+
+			if (page.length > page.content.length) {
+				return `${page.content}\n[Cut at ${page.content.length} of ${page.length} characters, use selector to read one part of the page]`;
+			}
+
+			return page.content;
 		}
 	);
 

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { Mobilecli } from "./mobilecli";
-import { ActionableError, BrowserPage, BrowserTab, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection, TabNavigation } from "./robot";
+import { ActionableError, BrowserPage, BrowserTab, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, PageContent, PageContentOptions, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection, TabNavigation } from "./robot";
 
 interface InstalledAppsResponse {
 	status: "ok",
@@ -97,6 +97,18 @@ const CURRENT_PAGE_EXPRESSION = "({ url: location.href, title: document.title })
 const PAGE_IDENTITY_EXPRESSION = "performance.timeOrigin + ' ' + location.href";
 const PAGE_CHANGE_TIMEOUT_MS = 10000;
 const PAGE_CHANGE_POLL_MS = 200;
+
+// cuts the content inside the page, so a large page never has to leave the device
+const pageContentExpression = ({ selector, format, maxLength }: PageContentOptions): string => {
+	const root = format === "html" ? "document.documentElement" : "document.body";
+	const elements = selector === undefined ? `[${root}]` : `Array.from(document.querySelectorAll(${JSON.stringify(selector)}))`;
+	const read = format === "html" ? "element.outerHTML" : "(element.innerText ?? element.textContent)";
+	return `(() => {
+		const elements = ${elements};
+		const content = elements.map(element => ${read}).join("\\n");
+		return { content: content.slice(0, ${maxLength}), length: content.length, matches: elements.length };
+	})()`;
+};
 
 const isFailedCommand = (error: unknown): error is FailedCommand => {
 	return error instanceof Error && "stdout" in error && typeof error.stdout === "string";
@@ -438,6 +450,10 @@ export class MobileDevice implements Robot {
 
 		this.runWebviewCommand<unknown>("wait", [tabId]);
 		return this.runWebviewCommand<BrowserPage>("eval", [tabId, CURRENT_PAGE_EXPRESSION]);
+	}
+
+	public async getBrowserContent(tabId: string, options: PageContentOptions): Promise<PageContent> {
+		return this.runWebviewCommand<PageContent>("eval", [tabId, pageContentExpression(options)]);
 	}
 
 	public async setOrientation(orientation: Orientation): Promise<void> {

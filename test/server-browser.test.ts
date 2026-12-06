@@ -5,6 +5,17 @@ import { Mobilecli } from "../src/mobilecli";
 
 const ANDROID_DEVICE = "emulator-5554";
 
+interface FakeElement {
+	innerText: string;
+	outerHTML: string;
+}
+
+interface FakeDocument {
+	body: FakeElement;
+	documentElement: FakeElement;
+	querySelectorAll: (selector: string) => FakeElement[];
+}
+
 interface ToolResult {
 	text: string;
 	isError: boolean;
@@ -68,6 +79,19 @@ const pretendPageIsReplacedAfter = (identityQueries: number) => {
 
 		return { url: "https://example.com/", title: queries > identityQueries ? "New" : "Old" };
 	});
+};
+
+const elementWithText = (text: string): FakeElement => ({ innerText: text, outerHTML: `<p>${text}</p>` });
+
+// runs the script the tool sends, the way the browser would, against a page with the given elements
+const pretendPageContains = (pageText: string, elementsBySelector: Record<string, FakeElement[]> = {}) => {
+	const document: FakeDocument = {
+		body: elementWithText(pageText),
+		documentElement: { innerText: pageText, outerHTML: `<html>${pageText}</html>` },
+		querySelectorAll: selector => elementsBySelector[selector] ?? [],
+	};
+
+	pretendMobilecliAnswersWebviewCommands((_command, args) => new Function("document", `return ${args[1]}`)(document));
 };
 
 const callTool = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
@@ -162,4 +186,49 @@ test("reports the reason mobilecli gives for a failure", async () => {
 	pretendMobilecliAnswersWebviewCommands(() => failLikeMobilecli("webview not found: 9"));
 	const result = await callTool("mobile_browser_navigate", { tab: "9", action: "reload" });
 	expect(result).toEqual({ text: "webview not found: 9. Please fix the issue and try again.", isError: true });
+});
+
+test("reads the text of the whole page", async () => {
+	pretendPageContains("Hello there");
+	expect(await callTool("mobile_browser_get_content", { tab: "2" })).toEqual({ text: "Hello there", isError: false });
+});
+
+test("reads the html of the whole page", async () => {
+	pretendPageContains("Hello there");
+	const result = await callTool("mobile_browser_get_content", { tab: "2", format: "html" });
+	expect(result.text).toBe("<html>Hello there</html>");
+});
+
+for (const selector of ["p", "[title=\"it's \\\\ quoted\"]", "-dash", "\"); throw new Error(\"injected\"); (\""]) {
+	test(`reads every element that matches ${selector}`, async () => {
+		pretendPageContains("Whole page", { [selector]: [elementWithText("One"), elementWithText("Two")] });
+		const result = await callTool("mobile_browser_get_content", { tab: "2", selector });
+		expect(result).toEqual({ text: "One\nTwo", isError: false });
+	});
+}
+
+test("says so when no element matches the selector", async () => {
+	pretendPageContains("Whole page");
+	const result = await callTool("mobile_browser_get_content", { tab: "2", selector: "#missing" });
+	expect(result.isError).toBe(true);
+	expect(result.text).toContain("No element on the page matches the selector #missing");
+});
+
+test("reports an invalid selector", async () => {
+	pretendMobilecliAnswersWebviewCommands(() => failLikeMobilecli("webview evaluate failed: SyntaxError: 'a[[' is not a valid selector."));
+	const result = await callTool("mobile_browser_get_content", { tab: "2", selector: "a[[" });
+	expect(result.isError).toBe(true);
+	expect(result.text).toContain("'a[[' is not a valid selector");
+});
+
+test("cuts a long page and says how much is missing", async () => {
+	pretendPageContains("x".repeat(20001));
+	const result = await callTool("mobile_browser_get_content", { tab: "2" });
+	expect(result.text.startsWith("x".repeat(20000) + "\n[Cut at 20000 of 20001 characters")).toBe(true);
+});
+
+test("does not cut a page that just fits", async () => {
+	pretendPageContains("x".repeat(20000));
+	const result = await callTool("mobile_browser_get_content", { tab: "2" });
+	expect(result.text).toBe("x".repeat(20000));
 });
