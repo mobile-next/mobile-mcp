@@ -32,12 +32,13 @@ type WebviewAnswer = (command: string, args: string[]) => unknown;
 
 const originalExecuteCommand = Mobilecli.prototype.executeCommand;
 let webviewCommands: string[][] = [];
+let webviewTimeouts: (number | undefined)[] = [];
 
 const argumentsAfterDoubleDash = (args: string[]): string[] => args.slice(args.indexOf("--") + 1);
 
 // answers as if one android emulator is attached, and records the webview commands it was sent
 const pretendMobilecliAnswersWebviewCommands = (answer: WebviewAnswer) => {
-	Mobilecli.prototype.executeCommand = function(args: string[]): string {
+	Mobilecli.prototype.executeCommand = function(args: string[], timeoutMs?: number): string {
 		if (args[0] === "--version") {
 			return "mobilecli version 1.0.25";
 		}
@@ -48,6 +49,7 @@ const pretendMobilecliAnswersWebviewCommands = (answer: WebviewAnswer) => {
 
 		if (args[0] === "webview") {
 			webviewCommands.push(args);
+			webviewTimeouts.push(timeoutMs);
 			return JSON.stringify({ status: "ok", data: answer(args[1], argumentsAfterDoubleDash(args)) });
 		}
 
@@ -135,6 +137,7 @@ const webviewCommandNames = (): string[] => webviewCommands.map(args => args[1])
 
 test.beforeEach(() => {
 	webviewCommands = [];
+	webviewTimeouts = [];
 	delete process.env.MOBILEMCP_ALLOW_UNSAFE_URLS;
 	delete process.env.MOBILEMCP_ALLOW_EVALUATE;
 });
@@ -187,6 +190,27 @@ for (const action of ["back", "forward", "reload"]) {
 		expect(result.text).toBe("Page is now title=\"New\" url=https://example.com/");
 	});
 }
+
+test("limits how long every mobilecli call can block", async () => {
+	pretendPageIsReplacedAfter(2);
+	await callTool("mobile_browser_navigate", { tab: "2", action: "reload" });
+
+	const [identify, reload, ...rest] = webviewTimeouts;
+	const [firstPoll, secondPoll] = rest;
+	expect([identify, reload]).toEqual([45000, 45000]);
+	expect(firstPoll).toBe(10000);
+	expect(secondPoll).toBeLessThan(10000);
+	expect(webviewTimeouts).not.toContain(undefined);
+});
+
+test("says so when mobilecli does not answer in time", async () => {
+	pretendMobilecliAnswersWebviewCommands(() => {
+		throw Object.assign(new Error("spawnSync mobilecli ETIMEDOUT"), { code: "ETIMEDOUT", stdout: "" });
+	});
+
+	const result = await callTool("mobile_browser_navigate", { tab: "2", action: "reload" });
+	expect(result).toEqual({ text: "mobilecli did not answer in time. Please fix the issue and try again.", isError: true });
+});
 
 test("requires a url to go to", async () => {
 	pretendBrowserHasTabs([]);
