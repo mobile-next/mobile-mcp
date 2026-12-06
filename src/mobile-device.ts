@@ -1,5 +1,6 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { Mobilecli } from "./mobilecli";
-import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
+import { ActionableError, BrowserPage, BrowserTab, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection, TabNavigation } from "./robot";
 
 interface InstalledAppsResponse {
 	status: "ok",
@@ -81,6 +82,41 @@ interface ClipboardResponse {
 		text: string;
 	};
 }
+
+interface WebviewResponse<T> {
+	data: T;
+}
+
+interface FailedCommand extends Error {
+	stdout: string;
+}
+
+const CURRENT_PAGE_EXPRESSION = "({ url: location.href, title: document.title })";
+
+// differs between two loads of the same url, and between two urls of a single-page app
+const PAGE_IDENTITY_EXPRESSION = "performance.timeOrigin + ' ' + location.href";
+const PAGE_CHANGE_TIMEOUT_MS = 10000;
+const PAGE_CHANGE_POLL_MS = 200;
+
+const isFailedCommand = (error: unknown): error is FailedCommand => {
+	return error instanceof Error && "stdout" in error && typeof error.stdout === "string";
+};
+
+// mobilecli exits 1 on failure, but still prints {"status": "error", "error": "..."} to stdout
+const describeMobilecliFailure = (error: unknown): string => {
+	if (isFailedCommand(error)) {
+		try {
+			const response: { error?: string } = JSON.parse(error.stdout);
+			if (response.error) {
+				return response.error;
+			}
+		} catch {
+			// not json, so the message of the error itself is all there is
+		}
+	}
+
+	return error instanceof Error ? error.message : String(error);
+};
 
 const flattenUIElement = (element: UIElementResponse): ScreenElement[] => {
 	const screenElement: ScreenElement = {
@@ -351,6 +387,57 @@ export class MobileDevice implements Robot {
 		}
 
 		return rawData;
+	}
+
+	// the arguments come after "--", so one that starts with a dash is not parsed as a flag
+	private runWebviewCommand<T>(command: string, args: string[]): T {
+		try {
+			const output = this.mobilecli.executeCommand(["webview", command, "--device", this.deviceId, "--", ...args]);
+			const response: WebviewResponse<T> = JSON.parse(output);
+			return response.data;
+		} catch (error: unknown) {
+			throw new ActionableError(describeMobilecliFailure(error));
+		}
+	}
+
+	private identifyPage(tabId: string): string {
+		return this.runWebviewCommand<string>("eval", [tabId, PAGE_IDENTITY_EXPRESSION]);
+	}
+
+	// safari returns from back, forward and reload while the previous page is still
+	// there, and that page counts as loaded
+	private async waitForPageToChange(tabId: string, previousPage: string, action: string): Promise<void> {
+		const deadline = Date.now() + PAGE_CHANGE_TIMEOUT_MS;
+		while (Date.now() < deadline) {
+			try {
+				if (this.identifyPage(tabId) !== previousPage) {
+					return;
+				}
+			} catch {
+				// evaluating fails while the browser swaps pages
+			}
+
+			await sleep(PAGE_CHANGE_POLL_MS);
+		}
+
+		throw new ActionableError(`The page did not change within ${PAGE_CHANGE_TIMEOUT_MS / 1000} seconds of ${action}. The page is slow to respond, or the tab has no history in that direction`);
+	}
+
+	public async listBrowserTabs(): Promise<BrowserTab[]> {
+		return this.runWebviewCommand<BrowserTab[]>("list", []);
+	}
+
+	public async navigateBrowserTab(tabId: string, navigation: TabNavigation): Promise<BrowserPage> {
+		if (navigation.action === "goto") {
+			this.runWebviewCommand<unknown>("goto", [tabId, navigation.url]);
+		} else {
+			const previousPage = this.identifyPage(tabId);
+			this.runWebviewCommand<unknown>(navigation.action, [tabId]);
+			await this.waitForPageToChange(tabId, previousPage, navigation.action);
+		}
+
+		this.runWebviewCommand<unknown>("wait", [tabId]);
+		return this.runWebviewCommand<BrowserPage>("eval", [tabId, CURRENT_PAGE_EXPRESSION]);
 	}
 
 	public async setOrientation(orientation: Orientation): Promise<void> {

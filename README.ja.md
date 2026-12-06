@@ -125,6 +125,11 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_press_button`** - デバイスのボタンを押します（HOME、BACK、VOLUME_UP/DOWN、ENTER など）
 - **`mobile_open_url`** - デバイスのブラウザで URL を開きます
 
+### ブラウザ
+iOS の Safari と Android の Chrome に対応しています。ブラウザがフォアグラウンドにある必要があり、応答するのは表示中のタブだけです。ページ内のタップや入力には、上記の画面操作ツールを使用します。iPhone 実機では **設定 > アプリ > Safari > 詳細 > Web インスペクタ** をオンにしてください。リモートデバイスにはまだ対応していません。
+- **`mobile_browser_list_tabs`** - 開いているブラウザのタブを一覧表示します
+- **`mobile_browser_navigate`** - タブで URL への移動、戻る、進む、再読み込みを行い、ページの読み込みを待ちます
+
 ### ログとクラッシュレポート
 - **`mobile_get_device_logs`** - デバイスのライブログを収集します（Android は logcat、iOS は unified log）。ファイルへの保存も可能です
 - **`mobile_list_crashes`** - デバイス上で利用可能なクラッシュレポートを一覧表示します
@@ -533,7 +538,7 @@ Gmail to contacts "team@example.com".
 |---|---|---|
 | `MOBILEMCP_AUTH` | Streamable HTTP サーバー（`--listen`）で Bearer トークンを必須にします。設定すると、すべてのリクエストが `Authorization: Bearer <token>` を送信する必要があります。 | `MOBILEMCP_AUTH=my-secret-token` |
 | `MOBILEMCP_DISABLE_TELEMETRY` | 匿名の利用テレメトリを無効にします。 | `MOBILEMCP_DISABLE_TELEMETRY=1` |
-| `MOBILEMCP_ALLOW_UNSAFE_URLS` | `mobile_open_url` が標準外の URL スキームを開くことを許可します（デフォルトではブロックされます）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
+| `MOBILEMCP_ALLOW_UNSAFE_URLS` | `mobile_open_url` と `mobile_browser_navigate` が標準外の URL スキームを開くことを許可します（デフォルトではブロックされます）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
 | `MOBILEMCP_LEGACY_ROBOT` | Android デバイスおよび iOS 実機に対して、従来のプラットフォーム固有のロボットを使用します。iOS シミュレーターは引き続き `mobilecli` を使用します。 | `MOBILEMCP_LEGACY_ROBOT=1` |
 
 ### シミュレーター、エミュレーター、実機

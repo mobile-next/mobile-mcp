@@ -87,6 +87,20 @@ export interface LaunchAppOptions {
 	environment?: Record<string, string>;
 }
 
+export interface BrowserTab {
+	id: string;
+	url: string;
+	title: string;
+	isVisible: boolean;
+}
+
+export interface BrowserPage {
+	url: string;
+	title: string;
+}
+
+export type TabNavigation = { action: "goto"; url: string } | { action: "back" | "forward" | "reload" };
+
 export interface Robot {
 	/**
 	 * Get the screen size of the device in pixels.
@@ -244,6 +258,16 @@ export interface Robot {
 	 * Get the unfiltered, platform-specific UI hierarchy. mobilecli only.
 	 */
 	getRawUIHierarchy?(): Promise<unknown>;
+
+	/**
+	 * List the tabs of the browser in the foreground. mobilecli only.
+	 */
+	listBrowserTabs?(): Promise<BrowserTab[]>;
+
+	/**
+	 * Navigate a browser tab, and wait for the page to load. mobilecli only.
+	 */
+	navigateBrowserTab?(tabId: string, navigation: TabNavigation): Promise<BrowserPage>;
 
 	/**
 	 * Change the screen orientation of the device.

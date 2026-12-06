@@ -37,6 +37,17 @@ export function withLowercaseScheme(url: string): string {
 	return url.replace(URL_SCHEME, scheme => scheme.toLowerCase());
 }
 
+// returns the url to open, or throws when its scheme is not allowed
+export function validateWebUrl(url: string): string {
+	const normalizedUrl = withLowercaseScheme(url);
+	const allowUnsafeUrls = process.env.MOBILEMCP_ALLOW_UNSAFE_URLS === "1";
+	if (!allowUnsafeUrls && !normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
+		throw new ActionableError("Only http:// and https:// URLs are allowed. Set MOBILEMCP_ALLOW_UNSAFE_URLS=1 to allow other URL schemes.");
+	}
+
+	return normalizedUrl;
+}
+
 function resolveRoot(root: string): string {
 	const resolved = path.resolve(root);
 
