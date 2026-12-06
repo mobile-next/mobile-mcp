@@ -46,6 +46,8 @@ const navigate = (device: Device, tab: string, action: "back" | "forward" | "rel
 
 const readPage = (device: Device, tab: string, options: ReadOptions): Promise<string> => device.call("mobile_browser_get_content", { tab, ...options });
 
+const evaluate = (device: Device, tab: string, expression: string): Promise<string> => device.call("mobile_browser_evaluate", { tab, expression });
+
 const tapNameField = async (device: Device): Promise<void> => {
 	let elements = "";
 	// polls the list itself, so that a failure shows what was on screen
@@ -81,6 +83,26 @@ test("reads the text and the html of a page", async ({ device, platform }) => {
 	expect(await readPage(device, tab, { selector: "button[type=\"submit\"]" })).toBe("Submit");
 	expect(await readPage(device, tab, { selector: "h1", format: "html" })).toBe("<h1>Sample Login</h1>");
 	await expect(readPage(device, tab, { selector: "#missing" })).rejects.toThrow("No element on the page matches the selector #missing");
+});
+
+test("evaluates javascript in the page", async ({ device, platform }) => {
+	const tab = await openSamplePage(device, platform);
+
+	expect(await evaluate(device, tab, "-1")).toBe("-1");
+	expect(await evaluate(device, tab, "Promise.resolve({ title: document.title })")).toBe("{\"title\":\"Sample Login\"}");
+	await expect(evaluate(device, tab, "missingVariable")).rejects.toThrow("ReferenceError");
+});
+
+test("keeps storage but not the page across a reload", async ({ device, platform }) => {
+	const tab = await openSamplePage(device, platform);
+	await evaluate(device, tab, "localStorage.setItem('e2e', 'kept')");
+	await evaluate(device, tab, "window.isPreviousPage = true");
+
+	await navigate(device, tab, "reload");
+
+	expect(await evaluate(device, tab, "window.isPreviousPage === undefined")).toBe("true");
+	expect(await evaluate(device, tab, "localStorage.getItem('e2e')")).toBe("\"kept\"");
+	await evaluate(device, tab, "localStorage.removeItem('e2e')");
 });
 
 test("says how to open a browser when none is in the foreground", async ({ device }) => {
