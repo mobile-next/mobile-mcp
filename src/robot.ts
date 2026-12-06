@@ -288,6 +288,11 @@ export interface Robot {
 	getBrowserContent?(tabId: string, options: PageContentOptions): Promise<PageContent>;
 
 	/**
+	 * Evaluate a javascript expression in the page of a browser tab. mobilecli only.
+	 */
+	evaluateInBrowserTab?(tabId: string, expression: string): Promise<unknown>;
+
+	/**
 	 * Change the screen orientation of the device.
 	 * @param orientation The desired orientation ("portrait" or "landscape")
 	 */

@@ -43,6 +43,9 @@ of the visible tab. Pass it to `mobile_browser_navigate` to go to a URL, back,
 forward or reload without opening a new tab, and to `mobile_browser_get_content`
 to read text that is not on screen.
 
+To debug or test a site, `mobile_browser_evaluate` runs JavaScript in the page. It
+is only available when the server was started with `MOBILEMCP_ALLOW_EVALUATE=1`.
+
 ## Tips
 
 - Click the **center** of an element's bounds, not its top-left corner.

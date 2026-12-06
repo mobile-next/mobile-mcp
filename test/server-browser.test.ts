@@ -94,13 +94,35 @@ const pretendPageContains = (pageText: string, elementsBySelector: Record<string
 	pretendMobilecliAnswersWebviewCommands((_command, args) => new Function("document", `return ${args[1]}`)(document));
 };
 
-const callTool = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
+const connectClient = async (): Promise<Client> => {
 	process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 	const server = createMcpServer();
 	const client = new Client({ name: "browser-test", version: "1.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverTransport);
 	await client.connect(clientTransport);
+	return client;
+};
+
+const allowEvaluate = () => {
+	process.env.MOBILEMCP_ALLOW_EVALUATE = "1";
+};
+
+const pretendExpressionEvaluatesTo = (result: unknown) => pretendMobilecliAnswersWebviewCommands(() => result);
+
+const evaluate = (expression: string): Promise<ToolResult> => callTool("mobile_browser_evaluate", { tab: "2", expression });
+
+const listToolNames = async (): Promise<string[]> => {
+	const client = await connectClient();
+	try {
+		return (await client.listTools()).tools.map(tool => tool.name);
+	} finally {
+		await client.close();
+	}
+};
+
+const callTool = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
+	const client = await connectClient();
 	try {
 		const result: any = await client.callTool({ name, arguments: { device: ANDROID_DEVICE, ...args } });
 		return { text: result.content[0].text, isError: result.isError === true };
@@ -114,10 +136,12 @@ const webviewCommandNames = (): string[] => webviewCommands.map(args => args[1])
 test.beforeEach(() => {
 	webviewCommands = [];
 	delete process.env.MOBILEMCP_ALLOW_UNSAFE_URLS;
+	delete process.env.MOBILEMCP_ALLOW_EVALUATE;
 });
 
 test.afterEach(() => {
 	Mobilecli.prototype.executeCommand = originalExecuteCommand;
+	delete process.env.MOBILEMCP_ALLOW_EVALUATE;
 });
 
 test("lists the visible tab first", async () => {
@@ -231,4 +255,45 @@ test("does not cut a page that just fits", async () => {
 	pretendPageContains("x".repeat(20000));
 	const result = await callTool("mobile_browser_get_content", { tab: "2" });
 	expect(result.text).toBe("x".repeat(20000));
+});
+
+test("has no evaluate tool unless it is allowed", async () => {
+	expect(await listToolNames()).not.toContain("mobile_browser_evaluate");
+	allowEvaluate();
+	expect(await listToolNames()).toContain("mobile_browser_evaluate");
+});
+
+test("does not evaluate from a batch unless it is allowed", async () => {
+	pretendExpressionEvaluatesTo("secret");
+	const result = await callTool("mobile_batch_commands", { steps: [{ name: "mobile_browser_evaluate", arguments: { tab: "2", expression: "document.cookie" } }] });
+	expect(result.isError).toBe(true);
+	expect(result.text).toContain("Unknown tool in step 1: mobile_browser_evaluate");
+	expect(webviewCommands).toEqual([]);
+});
+
+test("returns the result of an expression as json", async () => {
+	allowEvaluate();
+	pretendExpressionEvaluatesTo({ items: 2 });
+	expect(await evaluate("-1")).toEqual({ text: "{\"items\":2}", isError: false });
+	expect(argumentsAfterDoubleDash(webviewCommands[0])).toEqual(["2", "-1"]);
+});
+
+test("says undefined when an expression has no result", async () => {
+	allowEvaluate();
+	pretendExpressionEvaluatesTo(undefined);
+	expect(await evaluate("localStorage.setItem('a', '1')")).toEqual({ text: "undefined", isError: false });
+});
+
+test("cuts a long result", async () => {
+	allowEvaluate();
+	pretendExpressionEvaluatesTo("x".repeat(30000));
+	expect((await evaluate("'x'.repeat(30000)")).text).toContain("[Cut at 20000 of 30002 characters");
+});
+
+test("reports the error the page throws", async () => {
+	allowEvaluate();
+	pretendMobilecliAnswersWebviewCommands(() => failLikeMobilecli("webview evaluate failed: ReferenceError: nope is not defined"));
+	const result = await evaluate("nope");
+	expect(result.isError).toBe(true);
+	expect(result.text).toContain("ReferenceError: nope is not defined");
 });
