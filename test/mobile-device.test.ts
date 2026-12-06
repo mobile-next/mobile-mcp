@@ -312,6 +312,23 @@ test.describe("MobileDevice", () => {
 		});
 	});
 
+	test.describe("fillText", () => {
+
+		test("fillText should call mobilecli io fill with the text", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("hello");
+
+			expect(calls[0]).toEqual(["io", "fill", "hello", "--device", "test-device"]);
+		});
+
+		test("fillText with an empty string should pass it through to clear the field", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("");
+
+			expect(calls[0]).toEqual(["io", "fill", "", "--device", "test-device"]);
+		});
+	});
+
 	test.describe("clipboard", () => {
 
 		test("getClipboard should call mobilecli io clipboard get and return the text", async () => {

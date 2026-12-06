@@ -27,6 +27,7 @@ const expectedAnnotations: ToolAnnotationMatrix = {
 	mobile_drag_on_screen: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 	mobile_swipe_on_screen: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 	mobile_type_keys: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+	mobile_fill_text: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 	mobile_save_screenshot: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 	mobile_take_screenshot: { readOnlyHint: true, openWorldHint: true },
 	mobile_set_orientation: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
