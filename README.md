@@ -142,6 +142,7 @@ Safari on iOS and Chrome on Android. The browser must be in the foreground, and 
 - **`mobile_browser_list_tabs`** - List the open browser tabs
 - **`mobile_browser_navigate`** - Go to a URL, go back, go forward or reload in a tab, and wait for the page to load
 - **`mobile_browser_get_content`** - Read the text or HTML of the page, or of the elements that match a CSS selector, including what is not on screen
+- **`mobile_browser_evaluate`** - Evaluate JavaScript in the page, for debugging and QA. Off by default, set `MOBILEMCP_ALLOW_EVALUATE=1` to turn it on
 
 ### Logs & Crash Reports
 - **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, unified log on iOS), optionally saved to a file
@@ -555,6 +556,7 @@ Gmail to contacts "team@example.com".
 | `MOBILEMCP_DISABLE_TELEMETRY` | Disable anonymous usage telemetry. | `MOBILEMCP_DISABLE_TELEMETRY=1` |
 | `DO_NOT_TRACK` | Standard [Console Do Not Track](https://consoledonottrack.com) opt-out; same effect as `MOBILEMCP_DISABLE_TELEMETRY`. | `DO_NOT_TRACK=1` |
 | `MOBILEMCP_ALLOW_UNSAFE_URLS` | Allow `mobile_open_url` and `mobile_browser_navigate` to open non-standard URL schemes (blocked by default). | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
+| `MOBILEMCP_ALLOW_EVALUATE` | Add the `mobile_browser_evaluate` tool, e.g. to read `localStorage` or set a feature flag while testing your site. It runs JavaScript as the user who is logged in to the page, and a malicious page could trick an agent into misusing it, so use it with sites and accounts you test with. | `MOBILEMCP_ALLOW_EVALUATE=1` |
 | `MOBILEMCP_LEGACY_ROBOT` | Use the legacy platform-specific robots for Android devices and physical iOS devices. iOS simulators continue to use `mobilecli`. | `MOBILEMCP_LEGACY_ROBOT=1` |
 
 ### Simulators, Emulators, and Real Devices

@@ -130,6 +130,7 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_browser_list_tabs`** - 列出浏览器中打开的标签页
 - **`mobile_browser_navigate`** - 在标签页中打开 URL、后退、前进或重新加载，并等待页面加载完成
 - **`mobile_browser_get_content`** - 读取整个页面或匹配 CSS 选择器的元素的文本或 HTML，包括屏幕外的内容
+- **`mobile_browser_evaluate`** - 在页面中执行 JavaScript，用于调试和 QA。默认关闭，设置 `MOBILEMCP_ALLOW_EVALUATE=1` 即可启用
 
 ### 日志与崩溃报告
 - **`mobile_get_device_logs`** - 采集设备实时日志（Android 上为 logcat，iOS 上为 unified log），可选择保存到文件
@@ -540,6 +541,7 @@ Gmail to contacts "team@example.com".
 | `MOBILEMCP_AUTH` | 要求 Streamable HTTP 服务器（`--listen`）使用 Bearer token —— 设置后每个请求都必须发送 `Authorization: Bearer <token>`。 | `MOBILEMCP_AUTH=my-secret-token` |
 | `MOBILEMCP_DISABLE_TELEMETRY` | 关闭匿名使用情况遥测。 | `MOBILEMCP_DISABLE_TELEMETRY=1` |
 | `MOBILEMCP_ALLOW_UNSAFE_URLS` | 允许 `mobile_open_url` 和 `mobile_browser_navigate` 打开非标准的 URL scheme（默认被阻止）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
+| `MOBILEMCP_ALLOW_EVALUATE` | 添加 `mobile_browser_evaluate` 工具，例如在测试网站时读取 `localStorage` 或设置功能开关。JavaScript 会以登录该页面的用户身份运行，恶意页面可能诱导代理滥用它，因此请只在用于测试的网站和账号上使用。 | `MOBILEMCP_ALLOW_EVALUATE=1` |
 | `MOBILEMCP_LEGACY_ROBOT` | 对 Android 设备和 iOS 真机使用旧版的平台专用 robot。iOS 模拟器仍然使用 `mobilecli`。 | `MOBILEMCP_LEGACY_ROBOT=1` |
 
 ### 模拟器、仿真器与真机

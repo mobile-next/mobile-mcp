@@ -130,6 +130,7 @@ iOS の Safari と Android の Chrome に対応しています。ブラウザが
 - **`mobile_browser_list_tabs`** - 開いているブラウザのタブを一覧表示します
 - **`mobile_browser_navigate`** - タブで URL への移動、戻る、進む、再読み込みを行い、ページの読み込みを待ちます
 - **`mobile_browser_get_content`** - ページ全体、または CSS セレクターに一致する要素のテキストか HTML を、画面外の部分も含めて読み取ります
+- **`mobile_browser_evaluate`** - デバッグや QA のために、ページ内で JavaScript を評価します。デフォルトでは無効です。有効にするには `MOBILEMCP_ALLOW_EVALUATE=1` を設定します
 
 ### ログとクラッシュレポート
 - **`mobile_get_device_logs`** - デバイスのライブログを収集します（Android は logcat、iOS は unified log）。ファイルへの保存も可能です
@@ -540,6 +541,7 @@ Gmail to contacts "team@example.com".
 | `MOBILEMCP_AUTH` | Streamable HTTP サーバー（`--listen`）で Bearer トークンを必須にします。設定すると、すべてのリクエストが `Authorization: Bearer <token>` を送信する必要があります。 | `MOBILEMCP_AUTH=my-secret-token` |
 | `MOBILEMCP_DISABLE_TELEMETRY` | 匿名の利用テレメトリを無効にします。 | `MOBILEMCP_DISABLE_TELEMETRY=1` |
 | `MOBILEMCP_ALLOW_UNSAFE_URLS` | `mobile_open_url` と `mobile_browser_navigate` が標準外の URL スキームを開くことを許可します（デフォルトではブロックされます）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
+| `MOBILEMCP_ALLOW_EVALUATE` | `mobile_browser_evaluate` ツールを追加します。サイトのテスト中に `localStorage` を読み取ったり、フィーチャーフラグを設定したりできます。JavaScript はページにログインしているユーザーとして実行され、悪意のあるページがエージェントに悪用させるおそれがあるため、テスト用のサイトとアカウントで使用してください。 | `MOBILEMCP_ALLOW_EVALUATE=1` |
 | `MOBILEMCP_LEGACY_ROBOT` | Android デバイスおよび iOS 実機に対して、従来のプラットフォーム固有のロボットを使用します。iOS シミュレーターは引き続き `mobilecli` を使用します。 | `MOBILEMCP_LEGACY_ROBOT=1` |
 
 ### シミュレーター、エミュレーター、実機

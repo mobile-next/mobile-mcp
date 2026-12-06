@@ -464,6 +464,10 @@ export class MobileDevice implements Robot {
 		return this.runWebviewCommand<PageContent>("eval", [tabId, pageContentExpression(options)]);
 	}
 
+	public async evaluateInBrowserTab(tabId: string, expression: string): Promise<unknown> {
+		return this.runWebviewCommand<unknown>("eval", [tabId, expression]);
+	}
+
 	public async setOrientation(orientation: Orientation): Promise<void> {
 		this.runCommand(["device", "orientation", "set", orientation]);
 	}

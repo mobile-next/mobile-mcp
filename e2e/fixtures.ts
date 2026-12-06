@@ -53,7 +53,7 @@ const connectToServer = async (): Promise<Client> => {
 	await client.connect(new StdioClientTransport({
 		command: process.execPath,
 		args: [SERVER_PATH],
-		env: { ...environment, MOBILEMCP_DISABLE_TELEMETRY: "1" },
+		env: { ...environment, MOBILEMCP_DISABLE_TELEMETRY: "1", MOBILEMCP_ALLOW_EVALUATE: "1" },
 		stderr: "ignore",
 	}));
 	return client;
