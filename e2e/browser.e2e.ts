@@ -4,6 +4,8 @@ import { Device, DeviceOptions, expect, test } from "./fixtures";
 const SAMPLE_URL = "https://mobilewright.dev/samples/webview/";
 // digits, because a keyboard may capitalize or correct a word
 const NAME_TO_TYPE = "2468";
+// ios reports the label the way css shows it, in upper case
+const NAME_FIELD = /^(@\w+) (?:EditText .*id="name"|TextField .*label="NAME")/m;
 const BROWSERS: Record<DeviceOptions["platform"], string> = {
 	android: "com.android.chrome",
 	ios: "com.apple.mobilesafari",
@@ -44,17 +46,11 @@ const navigate = (device: Device, tab: string, action: "back" | "forward" | "rel
 
 const readPage = (device: Device, tab: string, options: ReadOptions): Promise<string> => device.call("mobile_browser_get_content", { tab, ...options });
 
-const findNameField = async (device: Device): Promise<string | undefined> => {
-	const elements = (await device.call("mobile_list_elements_on_screen")).split("\n");
-	// ios reports the label the way css shows it, in upper case
-	const nameField = elements.find(element => /EditText .*id="name"|TextField .*label="NAME"/.test(element));
-	return nameField?.match(/^@\w+/)?.[0];
-};
-
 const tapNameField = async (device: Device): Promise<void> => {
-	let ref: string | undefined;
-	await expect.poll(async () => ref = await findNameField(device), { timeout: 30_000, message: "the name field is on screen" }).toBeDefined();
-	await device.call("mobile_click_on_screen_at_coordinates", { ref: ref! });
+	let elements = "";
+	// polls the list itself, so that a failure shows what was on screen
+	await expect.poll(async () => elements = await device.call("mobile_list_elements_on_screen"), { timeout: 30_000 }).toMatch(NAME_FIELD);
+	await device.call("mobile_click_on_screen_at_coordinates", { ref: elements.match(NAME_FIELD)![1] });
 };
 
 test("navigates in a tab without opening another one", async ({ device, platform }) => {
