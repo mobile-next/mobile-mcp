@@ -312,6 +312,23 @@ test.describe("MobileDevice", () => {
 		});
 	});
 
+	test.describe("sendKeys", () => {
+
+		test("sendKeys should call mobilecli io text with the text after --", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.sendKeys("hello");
+
+			expect(calls[0]).toEqual(["io", "text", "--device", "test-device", "--", "hello"]);
+		});
+
+		test("sendKeys should not let text that starts with a dash be parsed as a flag", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.sendKeys("- buy milk");
+
+			expect(calls[0]).toEqual(["io", "text", "--device", "test-device", "--", "- buy milk"]);
+		});
+	});
+
 	test.describe("clipboard", () => {
 
 		test("getClipboard should call mobilecli io clipboard get and return the text", async () => {
@@ -326,7 +343,14 @@ test.describe("MobileDevice", () => {
 			const { device, calls } = createMockMobileDevice("");
 			await device.setClipboard("hello");
 
-			expect(calls[0]).toEqual(["io", "clipboard", "set", "hello", "--device", "test-device"]);
+			expect(calls[0]).toEqual(["io", "clipboard", "set", "--device", "test-device", "--", "hello"]);
+		});
+
+		test("setClipboard should pass text that starts with a dash after --", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.setClipboard("-5");
+
+			expect(calls[0]).toEqual(["io", "clipboard", "set", "--device", "test-device", "--", "-5"]);
 		});
 	});
 
