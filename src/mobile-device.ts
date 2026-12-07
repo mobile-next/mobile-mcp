@@ -127,6 +127,11 @@ export class MobileDevice implements Robot {
 		return this.mobilecli.executeCommand(fullArgs);
 	}
 
+	// user text goes after "--" so values like "-5" or "- item" are not parsed as mobilecli flags
+	private runCommandWithText(args: string[], text: string): string {
+		return this.mobilecli.executeCommand([...args, "--device", this.deviceId, "--", text]);
+	}
+
 	private runJsonCommand<T>(args: string[]): T {
 		const output = this.runCommand(args);
 		try {
@@ -283,7 +288,7 @@ export class MobileDevice implements Robot {
 	}
 
 	public async sendKeys(text: string): Promise<void> {
-		this.runCommand(["io", "text", text]);
+		this.runCommandWithText(["io", "text"], text);
 	}
 
 	public async pressButton(button: Button): Promise<void> {
@@ -381,7 +386,7 @@ export class MobileDevice implements Robot {
 	}
 
 	public async setClipboard(text: string): Promise<void> {
-		this.runCommand(["io", "clipboard", "set", text]);
+		this.runCommandWithText(["io", "clipboard", "set"], text);
 	}
 
 	public getLogs(limit: number, filters: string[], timeoutMs: number): Promise<string> {
