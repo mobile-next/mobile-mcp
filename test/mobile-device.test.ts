@@ -318,14 +318,21 @@ test.describe("MobileDevice", () => {
 			const { device, calls } = createMockMobileDevice("");
 			await device.fillText("hello");
 
-			expect(calls[0]).toEqual(["io", "fill", "hello", "--device", "test-device"]);
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", "hello"]);
 		});
 
 		test("fillText with an empty string should pass it through to clear the field", async () => {
 			const { device, calls } = createMockMobileDevice("");
 			await device.fillText("");
 
-			expect(calls[0]).toEqual(["io", "fill", "", "--device", "test-device"]);
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", ""]);
+		});
+
+		test("fillText should pass option-like text after -- so mobilecli does not parse it as a flag", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.fillText("--help");
+
+			expect(calls[0]).toEqual(["io", "fill", "--device", "test-device", "--", "--help"]);
 		});
 	});
 

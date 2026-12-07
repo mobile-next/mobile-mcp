@@ -287,7 +287,8 @@ export class MobileDevice implements Robot {
 	}
 
 	public async fillText(text: string): Promise<void> {
-		this.runCommand(["io", "fill", text]);
+		// "--" keeps text such as "--help" from being parsed as a mobilecli option
+		this.mobilecli.executeCommand(["io", "fill", "--device", this.deviceId, "--", text]);
 	}
 
 	public async pressButton(button: Button): Promise<void> {
