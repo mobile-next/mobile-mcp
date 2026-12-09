@@ -22,6 +22,22 @@ import { shouldSendEvent } from "./telemetry-quota";
 
 type ToolContent = { type: "text", text: string } | { type: "image", data: string, mimeType: string };
 
+// the names a package that wraps this server installs and reports itself under
+export type ServerIdentity = {
+	// key in the client's mcpServers config, and the name in serverInfo
+	serverName: string;
+	// npm package the client runs with npx
+	packageName: string;
+	// name shown in the install prompt and help text
+	displayName: string;
+};
+
+export const mobileMcpIdentity: ServerIdentity = {
+	serverName: "mobile-mcp",
+	packageName: "@mobilenext/mobile-mcp",
+	displayName: "mobile-mcp",
+};
+
 const ALLOWED_LOG_EXTENSIONS = [".log", ".txt", ".jsonl"];
 const DEFAULT_DEVICE_LOG_ENTRIES = 100;
 const MAX_DEVICE_LOG_ENTRIES = 10000;
@@ -147,10 +163,10 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (): McpServer => {
+export const createMcpServer = (identity: ServerIdentity = mobileMcpIdentity): McpServer => {
 
 	const server = new McpServer({
-		name: "mobile-mcp",
+		name: identity.serverName,
 		version: getAgentVersion(),
 	}, {
 		instructions: SERVER_INSTRUCTIONS,

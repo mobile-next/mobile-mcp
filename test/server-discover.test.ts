@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, mobileMcpIdentity } from "../src/server";
 
 process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 
@@ -11,8 +11,10 @@ process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 // answers -32601 instead).
 const handler = createMcpHandler(() => createMcpServer());
 
-const postJsonRpc = async (body: object, extraHeaders: Record<string, string> = {}): Promise<Response> => {
-	return handler.fetch(
+type McpHandler = ReturnType<typeof createMcpHandler>;
+
+const postJsonRpc = async (body: object, extraHeaders: Record<string, string> = {}, to: McpHandler = handler): Promise<Response> => {
+	return to.fetch(
 		new Request("http://localhost/mcp", {
 			method: "POST",
 			headers: {
@@ -78,6 +80,23 @@ test("still serves the legacy initialize handshake through the same handler", as
 	const result = await readJsonRpcResult(response);
 	expect(result.protocolVersion).toBe("2025-11-25");
 	expect(result.serverInfo.name).toBe("mobile-mcp");
+});
+
+test("reports the server name of the identity it was created with", async () => {
+	const wrapper = createMcpHandler(() => createMcpServer({ ...mobileMcpIdentity, serverName: "wrapper" }));
+	const response = await postJsonRpc({
+		jsonrpc: "2.0",
+		id: 1,
+		method: "initialize",
+		params: {
+			protocolVersion: "2025-11-25",
+			capabilities: {},
+			clientInfo: { name: "legacy-test", version: "1.0.0" },
+		},
+	}, {}, wrapper);
+
+	const result = await readJsonRpcResult(response);
+	expect(result.serverInfo.name).toBe("wrapper");
 });
 
 test("still serves legacy tools/list statelessly", async () => {
