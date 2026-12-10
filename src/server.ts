@@ -72,6 +72,10 @@ interface ActiveRecording {
 	moveError?: string;
 }
 
+// a package that wraps this server sets these to install and report itself under its own name
+export const getServerName = (): string => process.env.MOBILEMCP_SERVER_NAME || "mobile-mcp";
+export const getPackageName = (): string => process.env.MOBILEMCP_PACKAGE_NAME || "@mobilenext/mobile-mcp";
+
 export const getAgentVersion = (): string => {
 	const json = require("../package.json");
 	return json.version;
@@ -150,7 +154,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 export const createMcpServer = (): McpServer => {
 
 	const server = new McpServer({
-		name: "mobile-mcp",
+		name: getServerName(),
 		version: getAgentVersion(),
 	}, {
 		instructions: SERVER_INSTRUCTIONS,
