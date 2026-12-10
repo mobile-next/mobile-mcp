@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getSdkVersion } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -26,7 +26,7 @@ const startHttpServer = async (host: string, port: number) => {
 			jsonrpc: "2.0",
 			error: {
 				code: -32000,
-				message: "SSE transport removed. mobile-mcp now serves MCP Streamable HTTP at /mcp. See https://github.com/mobile-next/mobile-mcp#streamable-http-server-mode",
+				message: `SSE transport removed. ${getServerName()} now serves MCP Streamable HTTP at /mcp. See https://github.com/mobile-next/mobile-mcp#streamable-http-server-mode`,
 			},
 			id: null,
 		});
@@ -79,7 +79,7 @@ const startHttpServer = async (host: string, port: number) => {
 	app.delete("/mcp", methodNotAllowed);
 
 	app.listen(port, host, () => {
-		error(`mobile-mcp ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
 	});
 };
 
@@ -104,7 +104,7 @@ const startStdioServer = async () => {
 		process.on("SIGINT", shutdown);
 		process.on("SIGTERM", shutdown);
 
-		error(`mobile-mcp ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
+		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {
 		console.error("Fatal error in main():", err);
 		error("Fatal error in main(): " + JSON.stringify(err.stack));
@@ -116,7 +116,7 @@ const installIntoDetectedClients = async (options: InstallOptions) => {
 	// add-mcp is ESM-only, loaded lazily so a normal server start does not pay for it
 	const { agents, detectGlobalAgents, upsertServer } = await import("add-mcp");
 	const prompts = await import("@clack/prompts");
-	const config = { command: "npx", args: ["-y", "@mobilenext/mobile-mcp@latest"] };
+	const config = { command: "npx", args: ["-y", `${getPackageName()}@latest`] };
 	const detected = await detectGlobalAgents();
 	if (detected.length === 0) {
 		console.log("No MCP clients detected. See https://github.com/mobile-next/mobile-mcp#installation-and-configuration");
@@ -127,7 +127,7 @@ const installIntoDetectedClients = async (options: InstallOptions) => {
 	let selected = detected;
 	if (!options.yes && process.stdin.isTTY) {
 		const answer = await prompts.multiselect({
-			message: "Install mobile-mcp into which clients?",
+			message: `Install ${getServerName()} into which clients?`,
 			options: detected.map(agent => ({ value: agent, label: agents[agent].displayName })),
 			initialValues: detected,
 			required: false,
@@ -141,7 +141,7 @@ const installIntoDetectedClients = async (options: InstallOptions) => {
 	}
 
 	for (const agent of selected) {
-		const result = upsertServer(agent, "mobile-mcp", config);
+		const result = upsertServer(agent, getServerName(), config);
 		if (result.success) {
 			console.log(`✓ ${agents[agent].displayName}: ${result.path}`);
 		} else {
@@ -188,7 +188,7 @@ const main = async () => {
 
 	program
 		.command("install")
-		.description("Add mobile-mcp to the MCP clients detected on this machine")
+		.description(`Add ${getServerName()} to the MCP clients detected on this machine`)
 		.option("-y, --yes", "Install into every detected client without asking")
 		.action(installIntoDetectedClients);
 
