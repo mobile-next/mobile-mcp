@@ -2,7 +2,7 @@
   "name": "@mobilenext/mobile-mcp",
   "mcpName": "io.github.mobile-next/mobile-mcp",
   "version": "0.0.1",
-  "description": "Mobile MCP",
+  "description": "Mobile MCP: a local MCP server that lets AI agents drive iOS and Android simulators, emulators and real devices. It can also use real devices in the Mobile Next cloud.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobile-next/mobile-mcp.git"
