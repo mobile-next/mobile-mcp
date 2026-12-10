@@ -122,6 +122,7 @@ npx @mobilenext/mobile-mcp@latest install
 
 ### 输入与导航
 - **`mobile_type_keys`** - 向获得焦点的元素输入文本，可选择是否提交
+- **`mobile_fill_text`** - 替换或清空当前聚焦文本框的内容
 - **`mobile_press_button`** - 按下设备按键（HOME、BACK、VOLUME_UP/DOWN、ENTER 等）
 - **`mobile_open_url`** - 在设备浏览器中打开 URL
 
