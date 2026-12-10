@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, mobileMcpIdentity } from "../src/server";
 import { Mobilecli } from "../src/mobilecli";
 
 type RemoteDevice = {
@@ -45,7 +45,7 @@ const listRemoteDevicesAsTheAgentSeesThem = async (): Promise<RemoteDevice[]> =>
 	process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 
 	try {
-		const server = createMcpServer();
+		const server = createMcpServer(mobileMcpIdentity);
 		const client = new Client({ name: "remote-devices-test", version: "1.0.0" });
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 

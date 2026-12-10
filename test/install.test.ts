@@ -48,15 +48,17 @@ const serversInstalledIntoCursor = (home: string): Record<string, InstalledServe
 test("install writes each server under the name and package of its identity", async () => {
 	const home = createHomeWithCursorInstalled();
 
-	await whileHomeIs(home, async () => {
-		await installIntoDetectedClients(mobileMcpIdentity, { yes: true });
-		await installIntoDetectedClients(wrapperIdentity, { yes: true });
-	});
+	try {
+		await whileHomeIs(home, async () => {
+			await installIntoDetectedClients(mobileMcpIdentity, { yes: true });
+			await installIntoDetectedClients(wrapperIdentity, { yes: true });
+		});
 
-	expect(serversInstalledIntoCursor(home)).toEqual({
-		"mobile-mcp": { command: "npx", args: ["-y", "@mobilenext/mobile-mcp@latest"] },
-		"wrapper": { command: "npx", args: ["-y", "@example/wrapper-mcp@latest"] },
-	});
-
-	fs.rmSync(home, { recursive: true, force: true });
+		expect(serversInstalledIntoCursor(home)).toEqual({
+			"mobile-mcp": { command: "npx", args: ["-y", "@mobilenext/mobile-mcp@latest"] },
+			"wrapper": { command: "npx", args: ["-y", "@example/wrapper-mcp@latest"] },
+		});
+	} finally {
+		fs.rmSync(home, { recursive: true, force: true });
+	}
 });

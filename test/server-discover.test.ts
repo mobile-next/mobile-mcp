@@ -9,7 +9,7 @@ process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 // the server/discover handler. A hand-constructed McpServer connected
 // straight to a transport never serves server/discover (the era gate
 // answers -32601 instead).
-const handler = createMcpHandler(() => createMcpServer());
+const handler = createMcpHandler(() => createMcpServer(mobileMcpIdentity));
 
 type McpHandler = ReturnType<typeof createMcpHandler>;
 

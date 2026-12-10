@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, mobileMcpIdentity } from "../src/server";
 
 const listToolNamesWithTelemetry = async (isTelemetryEnabled: boolean): Promise<string[]> => {
 	const previousTelemetrySetting = process.env.MOBILEMCP_DISABLE_TELEMETRY;
@@ -14,7 +14,7 @@ const listToolNamesWithTelemetry = async (isTelemetryEnabled: boolean): Promise<
 	}
 
 	try {
-		const server = createMcpServer();
+		const server = createMcpServer(mobileMcpIdentity);
 		const client = new Client({ name: "get-more-tools-test", version: "1.0.0" });
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 		await server.connect(serverTransport);

@@ -5,9 +5,10 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { ServerIdentity, createMcpServer, getAgentVersion, getSdkVersion } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
-import { program } from "commander";
+import { Command } from "commander";
 
 type InstallOptions = { yes?: boolean };
+type ServerOptions = { listen?: string };
 
 const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
@@ -150,11 +151,9 @@ export const installIntoDetectedClients = async (identity: ServerIdentity, optio
 	}
 };
 
-const startServer = async (identity: ServerIdentity) => {
-	const options = program.opts();
-
+const startServer = async (options: ServerOptions, identity: ServerIdentity) => {
 	if (options.listen) {
-		const listen = (options.listen as string).trim();
+		const listen = options.listen.trim();
 		const lastColon = listen.lastIndexOf(":");
 		let host = "localhost";
 		let rawPort: string;
@@ -179,11 +178,12 @@ const startServer = async (identity: ServerIdentity) => {
 };
 
 export const runCli = async (identity: ServerIdentity) => {
+	const program = new Command();
 	program
 		.version(getAgentVersion())
 		.option("--listen <listen>", "Start Streamable HTTP server on [host:]port")
 		.option("--stdio", "Start stdio server (default)")
-		.action(() => startServer(identity));
+		.action((options: ServerOptions) => startServer(options, identity));
 
 	program
 		.command("install")

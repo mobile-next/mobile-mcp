@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, mobileMcpIdentity } from "../src/server";
 
 // no device is attached under this id, so a url that passes the scheme check fails on the device lookup
 const MISSING_DEVICE = "no-such-device";
@@ -10,7 +10,7 @@ const SCHEME_REJECTION = "Only http:// and https:// URLs are allowed";
 const createConnectedClient = async (): Promise<Client> => {
 	process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
 	delete process.env.MOBILEMCP_ALLOW_UNSAFE_URLS;
-	const server = createMcpServer();
+	const server = createMcpServer(mobileMcpIdentity);
 	const client = new Client({ name: "open-url-test", version: "1.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverTransport);

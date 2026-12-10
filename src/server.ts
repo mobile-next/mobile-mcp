@@ -163,7 +163,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (identity: ServerIdentity = mobileMcpIdentity): McpServer => {
+export const createMcpServer = (identity: ServerIdentity): McpServer => {
 
 	const server = new McpServer({
 		name: identity.serverName,

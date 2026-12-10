@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, mobileMcpIdentity } from "../src/server";
 
 // no device is attached under this id, so a call that passes argument checks fails on the device lookup
 const MISSING_DEVICE = "no-such-device";
 
 const createConnectedClient = async (): Promise<Client> => {
 	process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
-	const server = createMcpServer();
+	const server = createMcpServer(mobileMcpIdentity);
 	const client = new Client({ name: "launch-app-test", version: "1.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverTransport);
