@@ -1,3 +1,13 @@
+## [1.0.22](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.22) (2026-12-10)
+* Feat: `mobile_fill_text` replaces the focused text field's text, or clears it with `""` ([#587](https://github.com/mobile-next/mobile-mcp/pull/587)), thanks to [@opfrags](https://github.com/opfrags)
+* Feat: a wrapping package can set the server and package name with `MOBILEMCP_SERVER_NAME` and `MOBILEMCP_PACKAGE_NAME` ([#596](https://github.com/mobile-next/mobile-mcp/pull/596))
+* Chore: Upgrade `mobilewright` to 1.1.0, which brings mobilecli 1.0.27 ([#598](https://github.com/mobile-next/mobile-mcp/pull/598))
+* Fix: agent port availability is checked on 127.0.0.1, where agents listen ([mobilecli#630](https://github.com/mobile-next/mobilecli/pull/630))
+* Feat: iOS 27 support; the minimum supported iOS version is now 15 ([mobilecli#626](https://github.com/mobile-next/mobilecli/pull/626))
+* Fix: iOS `mobile_list_crashes` lists simulator crash reports ([mobilecli#631](https://github.com/mobile-next/mobilecli/pull/631))
+* Fix: Android screen recording and streaming work at the same time ([mobilecli#624](https://github.com/mobile-next/mobilecli/pull/624))
+* Fix: Android finds Chrome without waiting on frozen apps ([mobilecli#638](https://github.com/mobile-next/mobilecli/pull/638))
+
 ## [1.0.21](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.21) (2026-11-30)
 * Chore: Upgrade `mobilewright` to 0.0.73, which brings mobilecli 1.0.25 ([#583](https://github.com/mobile-next/mobile-mcp/pull/583))
 * Fix: iOS real devices report device info without the agent installed ([mobilecli#604](https://github.com/mobile-next/mobilecli/pull/604))
