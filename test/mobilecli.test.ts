@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect } from "@playwright/test";
-import { Mobilecli } from "../src/mobilecli";
+import { describeCommand, Mobilecli } from "../src/mobilecli";
+import { ActionableError } from "../src/robot";
 
 type ExecuteCommandCall = {
 	args: string[];
@@ -202,6 +203,38 @@ test.describe("mobilecli", () => {
 				const output = mobilecli.executeCommand(["-e", `process.stdout.write("a".repeat(${outputSize}))`]);
 				expect(output.length).toBe(outputSize);
 			});
+		});
+
+		test("should stop a command that hangs and say it timed out", () => {
+			// node stands in for a mobilecli that never answers
+			withMobilecliPath(process.execPath, () => {
+				const mobilecli = new Mobilecli();
+				const runAHangingCommand = () => mobilecli.executeCommand(["-e", "setTimeout(() => {}, 10000)"], 1000);
+				expect(runAHangingCommand).toThrow(ActionableError);
+				expect(runAHangingCommand).toThrow("did not finish within 1s and was stopped");
+			});
+		});
+
+		test("should keep the original error when a command fails without timing out", () => {
+			withMobilecliPath(process.execPath, () => {
+				const mobilecli = new Mobilecli();
+				const runAFailingCommand = () => mobilecli.executeCommand(["-e", "process.exit(3)"]);
+				expect(runAFailingCommand).toThrow("Command failed");
+			});
+		});
+	});
+
+	test.describe("describeCommand", () => {
+		test("keeps the subcommand words", () => {
+			expect(describeCommand(["apps", "install", "/tmp/app.apk", "--device", "abc"])).toBe("apps install");
+		});
+
+		test("drops a URL that may carry a token", () => {
+			expect(describeCommand(["url", "https://example.com/login?token=secret", "--device", "abc"])).toBe("url");
+		});
+
+		test("drops text the user typed", () => {
+			expect(describeCommand(["io", "text", "my password"])).toBe("io text");
 		});
 	});
 

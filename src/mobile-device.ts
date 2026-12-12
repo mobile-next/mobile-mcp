@@ -1,4 +1,4 @@
-import { Mobilecli } from "./mobilecli";
+import { INSTALL_TIMEOUT_MS, Mobilecli } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
 
 interface InstalledAppsResponse {
@@ -122,9 +122,9 @@ export class MobileDevice implements Robot {
 		this.mobilecli = new Mobilecli();
 	}
 
-	private runCommand(args: string[]): string {
+	private runCommand(args: string[], timeoutMs?: number): string {
 		const fullArgs = [...args, "--device", this.deviceId];
-		return this.mobilecli.executeCommand(fullArgs);
+		return this.mobilecli.executeCommand(fullArgs, timeoutMs);
 	}
 
 	private runJsonCommand<T>(args: string[]): T {
@@ -271,7 +271,7 @@ export class MobileDevice implements Robot {
 	}
 
 	public async installApp(path: string): Promise<void> {
-		this.runCommand(["apps", "install", path]);
+		this.runCommand(["apps", "install", path], INSTALL_TIMEOUT_MS);
 	}
 
 	public async uninstallApp(bundleId: string): Promise<void> {

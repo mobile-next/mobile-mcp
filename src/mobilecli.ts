@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { execFileSync, spawn, ChildProcess } from "node:child_process";
+import { ActionableError } from "./robot";
 
 export interface MobilecliCrashEntry {
 	processName: string;
@@ -66,9 +67,43 @@ export interface MobilecliDevicesResponse {
 	};
 }
 
-const TIMEOUT = 30000;
+// screenshots and crash reports, read as raw bytes
+const BUFFER_COMMAND_TIMEOUT_MS = 30 * 1000;
+// a stuck device call blocks the whole server, so every call gets a limit (#358).
+// mobilecli itself waits up to 120s for an emulator to boot or its agent to start,
+// so this leaves another minute for the command that follows the cold start.
+const DEFAULT_COMMAND_TIMEOUT_MS = 3 * 60 * 1000;
+// installing an app or the on-device agent can legitimately take minutes
+export const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_BUFFER_SIZE = 1024 * 1024 * 8;
 const DEFAULT_ALLOCATE_TIMEOUT_SECONDS = 900; // matches mobilecli's own "remote allocate --wait" default
+
+// the subcommand words only, such as "apps install": later arguments can be
+// text the user typed or a URL carrying a token
+export const describeCommand = (args: string[]): string => {
+	const words: string[] = [];
+	for (const arg of args.slice(0, 2)) {
+		if (!/^[a-z][a-z-]*$/.test(arg)) {
+			break;
+		}
+
+		words.push(arg);
+	}
+
+	return words.join(" ") || "command";
+};
+
+const withTimeoutError = <T>(args: string[], timeoutMs: number, run: () => T): T => {
+	try {
+		return run();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") {
+			throw new ActionableError(`mobilecli "${describeCommand(args)}" did not finish within ${Math.round(timeoutMs / 1000)}s and was stopped. Try again.`);
+		}
+
+		throw error;
+	}
+};
 
 export class Mobilecli {
 	private path: string | null = null;
@@ -82,14 +117,11 @@ export class Mobilecli {
 		return this.path;
 	}
 
-	public executeCommand(args: string[], timeoutMs?: number): string {
+	public executeCommand(args: string[], timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS): string {
 		const path = this.getPath();
-		const options: { encoding: "utf8"; maxBuffer: number; timeout?: number } = { encoding: "utf8", maxBuffer: MAX_BUFFER_SIZE };
-		if (timeoutMs !== undefined) {
-			options.timeout = timeoutMs;
-		}
-
-		return execFileSync(path, args, options).toString().trim();
+		return withTimeoutError(args, timeoutMs, () =>
+			execFileSync(path, args, { encoding: "utf8", maxBuffer: MAX_BUFFER_SIZE, timeout: timeoutMs }).trim()
+		);
 	}
 
 	public spawnCommand(args: string[], captureOutput = false): ChildProcess {
@@ -101,11 +133,9 @@ export class Mobilecli {
 
 	public executeCommandBuffer(args: string[]): Buffer {
 		const path = this.getPath();
-		return execFileSync(path, args, {
-			encoding: "buffer",
-			maxBuffer: MAX_BUFFER_SIZE,
-			timeout: TIMEOUT,
-		}) as Buffer;
+		return withTimeoutError(args, BUFFER_COMMAND_TIMEOUT_MS, () =>
+			execFileSync(path, args, { encoding: "buffer", maxBuffer: MAX_BUFFER_SIZE, timeout: BUFFER_COMMAND_TIMEOUT_MS })
+		);
 	}
 
 	private static getMobilecliPath(currentPath: string = __filename): string {
@@ -230,7 +260,7 @@ export class Mobilecli {
 		// only "--wait" makes this call block for as long as mobilecli's own allocation timeout
 		const execTimeoutMs = options.wait
 			? (options.timeoutSeconds ?? DEFAULT_ALLOCATE_TIMEOUT_SECONDS) * 1000 + 5000
-			: undefined;
+			: DEFAULT_COMMAND_TIMEOUT_MS;
 
 		return this.executeCommand(args, execTimeoutMs);
 	}
@@ -264,7 +294,7 @@ export class Mobilecli {
 	}
 
 	agentInstall(deviceId: string): void {
-		this.executeCommand(["agent", "install", "--device", deviceId]);
+		this.executeCommand(["agent", "install", "--device", deviceId], INSTALL_TIMEOUT_MS);
 	}
 
 	getDevices(options?: MobilecliDevicesOptions): MobilecliDevicesResponse {
