@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { execFileSync, spawn, ChildProcess } from "node:child_process";
+import { ActionableError } from "./robot";
 
 export interface MobilecliCrashEntry {
 	processName: string;
@@ -245,6 +246,11 @@ export class Mobilecli {
 	}
 
 	crashesGet(deviceId: string, id: string): MobilecliCrashGetResponse {
+		// mobilecli would parse an id such as "--help" as an option
+		if (id.startsWith("-")) {
+			throw new ActionableError(`Invalid crash report id: "${id}"`);
+		}
+
 		const output = this.executeCommandBuffer(["device", "crashes", "get", id, "--device", deviceId]);
 		return JSON.parse(output.toString().trim()) as MobilecliCrashGetResponse;
 	}

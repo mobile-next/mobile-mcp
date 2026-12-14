@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect } from "@playwright/test";
 import { Mobilecli } from "../src/mobilecli";
+import { ActionableError } from "../src/robot";
 
 type ExecuteCommandCall = {
 	args: string[];
@@ -38,6 +39,34 @@ function withMobilecliPath(mobilecliPath: string, fn: () => void): void {
 test.describe("mobilecli", () => {
 
 	const mobilecli = new Mobilecli();
+
+	test.describe("crashesGet", () => {
+
+		function createMockCrashes(): { mobilecli: Mobilecli; calls: string[][] } {
+			const mobilecli = new Mobilecli();
+			const calls: string[][] = [];
+			mobilecli.executeCommandBuffer = function(args: string[]): Buffer {
+				calls.push(args);
+				return Buffer.from(JSON.stringify({ status: "ok", data: {} }));
+			};
+
+			return { mobilecli, calls };
+		}
+
+		test("should reject an id that mobilecli would parse as an option", () => {
+			const { mobilecli, calls } = createMockCrashes();
+
+			expect(() => mobilecli.crashesGet("test-device", "--help")).toThrow(ActionableError);
+			expect(calls).toEqual([]);
+		});
+
+		test("should pass an id with spaces and inner hyphens through unchanged", () => {
+			const { mobilecli, calls } = createMockCrashes();
+			mobilecli.crashesGet("test-device", "My App-2026-12-10-101500.ips");
+
+			expect(calls).toEqual([["device", "crashes", "get", "My App-2026-12-10-101500.ips", "--device", "test-device"]]);
+		});
+	});
 
 	test.describe("getVersion", () => {
 		test("should return a version string", () => {
