@@ -7,6 +7,7 @@ import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getSer
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 type InstallOptions = { yes?: boolean };
 
@@ -38,8 +39,11 @@ const startHttpServer = async (host: string, port: number) => {
 	}
 
 	if (authToken) {
+		// compare fixed-length digests so the check takes the same time wherever the header differs
+		const digest = (value: string) => createHash("sha256").update(value).digest();
+		const expected = digest(`Bearer ${authToken}`);
 		app.use((req, res, next) => {
-			if (req.headers.authorization !== `Bearer ${authToken}`) {
+			if (!timingSafeEqual(digest(req.headers.authorization ?? ""), expected)) {
 				res.status(401).json({ error: "Unauthorized" });
 				return;
 			}
