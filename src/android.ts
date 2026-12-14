@@ -391,6 +391,7 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async uninstallApp(bundleId: string): Promise<void> {
+		validatePackageName(bundleId);
 		try {
 			this.adb("uninstall", bundleId);
 		} catch (error: any) {

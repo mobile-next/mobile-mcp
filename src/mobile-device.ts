@@ -1,5 +1,6 @@
 import { Mobilecli } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
+import { validatePackageName, validateLocale } from "./utils";
 
 interface InstalledAppsResponse {
 	status: "ok",
@@ -246,8 +247,10 @@ export class MobileDevice implements Robot {
 	}
 
 	public async launchApp(packageName: string, options: LaunchAppOptions = {}): Promise<void> {
+		validatePackageName(packageName);
 		const args = ["apps", "launch", packageName];
 		if (options.locale) {
+			validateLocale(options.locale);
 			args.push("--locale", options.locale);
 		}
 
@@ -263,10 +266,12 @@ export class MobileDevice implements Robot {
 	}
 
 	public async terminateApp(packageName: string): Promise<void> {
+		validatePackageName(packageName);
 		this.runCommand(["apps", "terminate", packageName]);
 	}
 
 	public async clearAppData(packageName: string): Promise<void> {
+		validatePackageName(packageName);
 		this.runCommand(["apps", "clear", packageName]);
 	}
 
@@ -275,6 +280,7 @@ export class MobileDevice implements Robot {
 	}
 
 	public async uninstallApp(bundleId: string): Promise<void> {
+		validatePackageName(bundleId);
 		this.runCommand(["apps", "uninstall", bundleId]);
 	}
 
