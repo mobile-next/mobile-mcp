@@ -143,6 +143,12 @@ export interface Robot {
 	fold?(posture: FoldPosture | number): Promise<void>;
 
 	/**
+	 * Replace the text of the focused text field. An empty string clears it.
+	 * Optional, not all robots support it.
+	 */
+	fillText?(text: string): Promise<void>;
+
+	/**
 	 * Read the device clipboard. Optional, not all robots support it.
 	 */
 	getClipboard?(): Promise<string>;

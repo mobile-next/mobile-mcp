@@ -27,6 +27,11 @@ Assert that you see these elements on screen:
 
 Click on the first text field, and type "Hello World". List elements on screen and assert you have "Hello World" entered in the text field.
 
+Using mobile_fill_text, fill the focused text field with "Replaced". List elements on screen and assert the text field contains exactly "Replaced",
+and no longer contains "Hello World".
+Using mobile_batch_commands, run two steps: click on the first text field, then mobile_fill_text with an empty string. List elements on screen and
+assert the text field is now empty.
+
 Now swipe up, and make sure you can't see "Text Field" anymore, but instead you see a date selector.
 </test>
 

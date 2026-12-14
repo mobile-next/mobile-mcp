@@ -122,6 +122,7 @@ npx @mobilenext/mobile-mcp@latest install
 
 ### 入力とナビゲーション
 - **`mobile_type_keys`** - フォーカスされた要素にテキストを入力します（送信の有無を選択可能）
+- **`mobile_fill_text`** - フォーカス中のテキストフィールドの内容を置き換える、または消去します
 - **`mobile_press_button`** - デバイスのボタンを押します（HOME、BACK、VOLUME_UP/DOWN、ENTER など）
 - **`mobile_open_url`** - デバイスのブラウザで URL を開きます
 

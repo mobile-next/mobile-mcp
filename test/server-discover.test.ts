@@ -80,6 +80,27 @@ test("still serves the legacy initialize handshake through the same handler", as
 	expect(result.serverInfo.name).toBe("mobile-mcp");
 });
 
+test("reports the server name a wrapping package sets in MOBILEMCP_SERVER_NAME", async () => {
+	process.env.MOBILEMCP_SERVER_NAME = "wrapper";
+	try {
+		const response = await postJsonRpc({
+			jsonrpc: "2.0",
+			id: 1,
+			method: "initialize",
+			params: {
+				protocolVersion: "2025-11-25",
+				capabilities: {},
+				clientInfo: { name: "legacy-test", version: "1.0.0" },
+			},
+		});
+
+		const result = await readJsonRpcResult(response);
+		expect(result.serverInfo.name).toBe("wrapper");
+	} finally {
+		delete process.env.MOBILEMCP_SERVER_NAME;
+	}
+});
+
 test("still serves legacy tools/list statelessly", async () => {
 	const response = await postJsonRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 
