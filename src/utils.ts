@@ -1,8 +1,14 @@
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ActionableError, LaunchAppOptions } from "./robot";
+
+// timingSafeEqual needs buffers of equal length, so compare fixed-size digests
+export function isBearerTokenValid(authorization: string | undefined, token: string): boolean {
+	const digest = (value: string) => createHash("sha256").update(value).digest();
+	return timingSafeEqual(digest(authorization ?? ""), digest(`Bearer ${token}`));
+}
 
 export function validatePackageName(packageName: string): void {
 	// iOS bundle identifiers (which flow through this same "packageName" parameter

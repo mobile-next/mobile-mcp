@@ -5,6 +5,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
 import { error } from "./logger";
+import { isBearerTokenValid } from "./utils";
 import { Request, Response } from "express";
 import { program } from "commander";
 
@@ -39,7 +40,7 @@ const startHttpServer = async (host: string, port: number) => {
 
 	if (authToken) {
 		app.use((req, res, next) => {
-			if (req.headers.authorization !== `Bearer ${authToken}`) {
+			if (!isBearerTokenValid(req.headers.authorization, authToken)) {
 				res.status(401).json({ error: "Unauthorized" });
 				return;
 			}

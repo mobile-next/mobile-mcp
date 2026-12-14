@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import {
+	isBearerTokenValid,
 	validatePackageName,
 	validateLocale,
 	validateFileExtension,
@@ -37,6 +38,18 @@ test.describe("utils", () => {
 
 		test("should leave a string without a scheme unchanged", () => {
 			expect(withLowercaseScheme("Example.com/Path")).toBe("Example.com/Path");
+		});
+	});
+
+	test.describe("isBearerTokenValid", () => {
+		test("should accept the matching token", () => {
+			expect(isBearerTokenValid("Bearer secret", "secret")).toBe(true);
+		});
+
+		test("should reject a missing, different or malformed header", () => {
+			for (const header of [undefined, "", "secret", "Bearer ", "Bearer secres", "Bearer secret2", "bearer secret"]) {
+				expect(isBearerTokenValid(header, "secret")).toBe(false);
+			}
 		});
 	});
 
