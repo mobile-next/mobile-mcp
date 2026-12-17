@@ -295,6 +295,41 @@ test.describe("MobileDevice", () => {
 		});
 	});
 
+	test.describe("package name and locale validation", () => {
+
+		const commands: Record<string, (device: MobileDevice, packageName: string) => Promise<void>> = {
+			launchApp: (device, packageName) => device.launchApp(packageName),
+			terminateApp: (device, packageName) => device.terminateApp(packageName),
+			clearAppData: (device, packageName) => device.clearAppData(packageName),
+			uninstallApp: (device, packageName) => device.uninstallApp(packageName),
+		};
+
+		for (const [name, run] of Object.entries(commands)) {
+			test(`${name} should reject an invalid package name without calling mobilecli`, async () => {
+				const { device, calls } = createMockMobileDevice("");
+				for (const packageName of ["--help", "com.example.app; ls", ""]) {
+					await expect(run(device, packageName)).rejects.toThrow(ActionableError);
+				}
+
+				expect(calls).toEqual([]);
+			});
+
+			test(`${name} should accept a bundle id with a hyphen`, async () => {
+				const { device, calls } = createMockMobileDevice("");
+				await run(device, "com.some-company.app");
+
+				expect(calls.length).toBe(1);
+			});
+		}
+
+		test("launchApp should reject an invalid locale without calling mobilecli", async () => {
+			const { device, calls } = createMockMobileDevice("");
+
+			await expect(device.launchApp("com.example.app", { locale: "en-US; ls" })).rejects.toThrow(ActionableError);
+			expect(calls).toEqual([]);
+		});
+	});
+
 	test.describe("location", () => {
 
 		test("setLocation should call mobilecli device location set with lat,lng", async () => {
