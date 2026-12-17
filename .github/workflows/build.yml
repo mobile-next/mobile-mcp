@@ -12,8 +12,6 @@ on:
     paths-ignore:
       - "**.md"
   pull_request:
-    branches:
-      - main
     paths-ignore:
       - "**.md"
 
@@ -229,6 +227,9 @@ jobs:
 
     - name: Build
       run: npm run build
+
+    - name: Run browser tests on real devices, the emulator and the simulator
+      run: npm run test:e2e
 
     - name: Configure mobile-mcp MCP server
       run: |

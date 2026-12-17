@@ -126,6 +126,11 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_press_button`** - 按下设备按键（HOME、BACK、VOLUME_UP/DOWN、ENTER 等）
 - **`mobile_open_url`** - 在设备浏览器中打开 URL
 
+### 浏览器
+支持 iOS 上的 Safari 和 Android 上的 Chrome。浏览器必须位于前台，且只有可见的标签页会响应。要在页面中点击和输入，请使用上面的屏幕交互工具。在 iPhone 真机上，请打开 **设置 > App > Safari 浏览器 > 高级 > 网页检查器**。暂不支持远程设备。
+- **`mobile_browser_list_tabs`** - 列出浏览器中打开的标签页
+- **`mobile_browser_navigate`** - 在标签页中打开 URL、后退、前进或重新加载，并等待页面加载完成
+
 ### 日志与崩溃报告
 - **`mobile_get_device_logs`** - 采集设备实时日志（Android 上为 logcat，iOS 上为 unified log），可选择保存到文件
 - **`mobile_list_crashes`** - 列出设备上可用的崩溃报告
@@ -534,7 +539,7 @@ Gmail to contacts "team@example.com".
 |---|---|---|
 | `MOBILEMCP_AUTH` | 要求 Streamable HTTP 服务器（`--listen`）使用 Bearer token —— 设置后每个请求都必须发送 `Authorization: Bearer <token>`。 | `MOBILEMCP_AUTH=my-secret-token` |
 | `MOBILEMCP_DISABLE_TELEMETRY` | 关闭匿名使用情况遥测。 | `MOBILEMCP_DISABLE_TELEMETRY=1` |
-| `MOBILEMCP_ALLOW_UNSAFE_URLS` | 允许 `mobile_open_url` 打开非标准的 URL scheme（默认被阻止）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
+| `MOBILEMCP_ALLOW_UNSAFE_URLS` | 允许 `mobile_open_url` 和 `mobile_browser_navigate` 打开非标准的 URL scheme（默认被阻止）。 | `MOBILEMCP_ALLOW_UNSAFE_URLS=1` |
 | `MOBILEMCP_LEGACY_ROBOT` | 对 Android 设备和 iOS 真机使用旧版的平台专用 robot。iOS 模拟器仍然使用 `mobilecli`。 | `MOBILEMCP_LEGACY_ROBOT=1` |
 
 ### 模拟器、仿真器与真机
