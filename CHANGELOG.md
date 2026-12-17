@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Taps, swipes, typing, button presses, `mobile_open_url` and `mobile_launch_app` wait for the screen to settle and report what changed: nothing, new content, a new screen, a dialog, or a scroll, plus what received the touch, the typed field's value and a short diff of elements. Turn it off with `feedback: false` or `MOBILEMCP_ACTION_FEEDBACK=0` ([#535](https://github.com/mobile-next/mobile-mcp/pull/535))
+
 ## [1.0.23](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.23) (2026-12-17)
 * Chore: Upgrade `mobilewright` to 1.3.0, which brings mobilecli 1.0.29 ([#613](https://github.com/mobile-next/mobile-mcp/pull/613))
 * Fix: `mobile_type_keys` and `mobile_clipboard` send text that starts with a dash ([#591](https://github.com/mobile-next/mobile-mcp/pull/591)), thanks to [@opfrags](https://github.com/opfrags)
