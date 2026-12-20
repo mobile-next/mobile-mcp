@@ -160,7 +160,18 @@ export class AndroidRobot implements Robot {
 		}
 
 		try {
-			this.silentAdb("shell", "monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1");
+			// monkey releases the user's rotation lock on exit. Start a launcher activity directly instead.
+			const intent = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"];
+			const component = this.silentAdb("shell", "cmd", "package", "query-activities", "--components", ...intent, "-p", packageName)
+				.toString()
+				.split("\n")
+				.map(line => line.trim())
+				.find(line => line.startsWith(`${packageName}/`));
+			if (!component) {
+				throw new Error("No launcher activity found");
+			}
+
+			this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", this.escapeShellText(component));
 		} catch (error) {
 			throw new ActionableError(`Failed launching app with package name "${packageName}", please make sure it exists`);
 		}
