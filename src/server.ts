@@ -291,6 +291,8 @@ export const createMcpServer = (): McpServer => {
 
 	const mobilecli = new Mobilecli();
 	const activeRecordings = new Map<string, ActiveRecording>();
+	const recordingOutputs = new Set<string>();
+	const outputKey = (file: string) => process.platform === "win32" ? file.toLowerCase() : file;
 	const agentVerifiedSimulators = new Set<string>();
 	const activeLoginProcesses: ChildProcess[] = [];
 	posthog("launch", {}).then();
@@ -1304,7 +1306,11 @@ export const createMcpServer = (): McpServer => {
 		async ({ device, output, timeLimit }) => {
 			if (output) {
 				validateFileExtension(output, ALLOWED_RECORDING_EXTENSIONS, "start_screen_recording");
-				validateOutputPath(output);
+			}
+
+			const destination = output ? validateOutputPath(output) : undefined;
+			if (destination && recordingOutputs.has(outputKey(destination))) {
+				throw new ActionableError(`Another recording is still using "${output}". Wait for it to finish or choose a different output.`);
 			}
 
 			getRobotFromDevice(device);
@@ -1316,7 +1322,7 @@ export const createMcpServer = (): McpServer => {
 			// mobilecli writes the file itself, so it records into a private directory
 			// and we move the result to `output` once it is done
 			const recordingPath = createPrivateOutputPath(`screen-recording-${Date.now()}.mp4`);
-			const outputPath = output || recordingPath;
+			const outputPath = destination || recordingPath;
 
 			const args = ["screenrecord", "--device", device, "--output", recordingPath, "--silent"];
 			if (timeLimit !== undefined) {
@@ -1324,6 +1330,10 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			const child = mobilecli.spawnCommand(args);
+			// The daemon may still be writing after the CLI exits. Reserve the
+			// destination until the move finishes, including for time-limited captures.
+			const key = outputKey(outputPath);
+			recordingOutputs.add(key);
 
 			const cleanup = () => {
 				if (activeRecordings.get(device)?.process === child) {
@@ -1337,13 +1347,13 @@ export const createMcpServer = (): McpServer => {
 				outputPath,
 				startedAt: Date.now(),
 				// A time limit can close the CLI without a stop request.
-				finished: new Promise(resolve => {
+				finished: new Promise<string | undefined>(resolve => {
 					child.once("close", () => {
 						resolve(process.platform === "win32" && child.killed
 							? finishWindowsRecording(recordingPath, outputPath)
 							: finishRecording(recordingPath, outputPath));
 					});
-				}),
+				}).finally(() => recordingOutputs.delete(key)),
 			};
 
 			child.on("error", cleanup);
@@ -1376,13 +1386,17 @@ export const createMcpServer = (): McpServer => {
 			child.kill("SIGINT");
 
 			let timeout: NodeJS.Timeout;
-			const stopTimeout = new Promise<string>(resolve => {
+			const stopTimeout = new Promise<null>(resolve => {
 				timeout = setTimeout(() => {
 					child.kill("SIGKILL");
-					resolve("timed out stopping the recording");
+					resolve(null);
 				}, 5 * 60 * 1000);
 			});
 			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => clearTimeout(timeout));
+
+			if (moveError === null) {
+				return `Timed out stopping the recording. The file may still be saving to ${outputPath}.`;
+			}
 
 			if (moveError) {
 				const recovery = fs.existsSync(recordingPath) ? ` The recording is at: ${recordingPath}` : "";
