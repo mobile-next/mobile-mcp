@@ -1149,9 +1149,19 @@ export const createMcpServer = (): McpServer => {
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 		async ({ device, orientation }) => {
 			const robot = getRobotFromDevice(device);
-			await robot.setOrientation(orientation);
+			const isAndroid = robot instanceof AndroidRobot || (robot instanceof MobileDevice && robot.platform === "android");
+			try {
+				await robot.setOrientation(orientation);
+			} catch (error) {
+				// Both Android backends disable auto-rotate before writing the angle.
+				if (isAndroid && error instanceof Error) {
+					throw new Error(`${error.message.trimEnd()}\nAuto-rotate may be off. Check Android Quick Settings.`, { cause: error });
+				}
+				throw error;
+			}
+
 			const message = `Changed device orientation to ${orientation}`;
-			if (robot instanceof AndroidRobot || (robot instanceof MobileDevice && robot.platform === "android")) {
+			if (isAndroid) {
 				return `${message}. Auto-rotate stays off after disconnecting. If it was on before, turn it back on in Android Quick Settings when finished.`;
 			}
 

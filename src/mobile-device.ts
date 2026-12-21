@@ -1,4 +1,4 @@
-import { Mobilecli } from "./mobilecli";
+import { Mobilecli, MobilecliDevice } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
 
 interface InstalledAppsResponse {
@@ -118,7 +118,7 @@ export class MobileDevice implements Robot {
 
 	private mobilecli: Mobilecli;
 
-	public constructor(private deviceId: string, public readonly platform?: "android" | "ios") {
+	public constructor(private deviceId: string, public readonly platform?: MobilecliDevice["platform"]) {
 		this.mobilecli = new Mobilecli();
 	}
 

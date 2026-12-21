@@ -5,6 +5,7 @@ import { createMcpServer } from "../src/server";
 
 test("setting orientation explains the persistent rotation lock only on Android", async () => {
 	const execute = Mobilecli.prototype.executeCommand;
+	let fail = false;
 	const devices = ["android", "ios"].map(platform => ({ id: platform, platform, type: "real" }));
 	Mobilecli.prototype.executeCommand = args => {
 		if (args[0] === "--version") {
@@ -14,6 +15,9 @@ test("setting orientation explains the persistent rotation lock only on Android"
 			return JSON.stringify({ status: "ok", data: { devices } });
 		}
 		if (args.slice(0, 3).join(" ") === "device orientation set") {
+			if (fail) {
+				throw new Error("failed to set orientation");
+			}
 			return JSON.stringify({ status: "ok" });
 		}
 		throw new Error(`Unexpected command: ${args.join(" ")}`);
@@ -29,13 +33,19 @@ test("setting orientation explains the persistent rotation lock only on Android"
 		await client.connect(clientTransport);
 		const setOrientation = async (device: string, orientation: string) => {
 			const result: any = await client.callTool({ name: "mobile_set_orientation", arguments: { device, orientation } });
-			expect(result.isError).toBeFalsy();
+			expect(!!result.isError).toBe(fail);
 			return result.content[0].text;
 		};
 
 		expect(await setOrientation("android", "landscape")).toContain("Auto-rotate stays off after disconnecting");
 		expect(await setOrientation("android", "portrait")).toContain("Quick Settings");
 		expect(await setOrientation("ios", "portrait")).toBe("Changed device orientation to portrait");
+		fail = true;
+		const failure = await setOrientation("android", "landscape");
+		expect(failure).toContain("failed to set orientation");
+		expect(failure).toContain("Auto-rotate may be off");
+		expect(await setOrientation("ios", "portrait")).toBe("Error: failed to set orientation");
+
 		const { tools } = await client.listTools();
 		expect(tools.find(tool => tool.name === "mobile_set_orientation")?.description).toContain("does not restore");
 	} finally {
