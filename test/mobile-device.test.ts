@@ -191,6 +191,13 @@ test.describe("MobileDevice", () => {
 			});
 		});
 
+		test("should decode numeric character references in XML attributes", async () => {
+			const { device } = mockRawDump('<hierarchy><node text="first&#10;second &#x41; &amp;#10;" /></hierarchy>');
+			await expect(device.getRawUIHierarchy()).resolves.toEqual({
+				hierarchy: [{ text: "first\nsecond A &#10;" }],
+			});
+		});
+
 		test("should reject malformed or unrelated XML", async () => {
 			for (const xml of ["<hierarchy><node></hierarchy>", "<error />"]) {
 				await expect(mockRawDump(xml).device.getRawUIHierarchy()).rejects.toThrow(ActionableError);

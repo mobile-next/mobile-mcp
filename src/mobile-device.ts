@@ -126,6 +126,8 @@ const parseUiAutomatorHierarchy = (rawData: string): unknown => {
 		ignoreAttributes: false,
 		attributeNamePrefix: "",
 		trimValues: false,
+		// Android writes a newline inside an attribute as &#10;
+		htmlEntities: true,
 		updateTag: name => name === "node" ? "children" : name,
 		isArray: name => name === "children",
 	});
