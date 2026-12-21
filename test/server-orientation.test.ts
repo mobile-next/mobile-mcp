@@ -33,11 +33,11 @@ test("setting orientation explains the persistent rotation lock only on Android"
 			return result.content[0].text;
 		};
 
-		expect(await setOrientation("android", "landscape")).toContain("Auto-rotate");
+		expect(await setOrientation("android", "landscape")).toContain("Auto-rotate stays off after disconnecting");
 		expect(await setOrientation("android", "portrait")).toContain("Quick Settings");
 		expect(await setOrientation("ios", "portrait")).toBe("Changed device orientation to portrait");
 		const { tools } = await client.listTools();
-		expect(tools.find(tool => tool.name === "mobile_set_orientation")?.description).toContain("Auto-rotate");
+		expect(tools.find(tool => tool.name === "mobile_set_orientation")?.description).toContain("does not restore");
 	} finally {
 		process.env = env;
 		Mobilecli.prototype.executeCommand = execute;
