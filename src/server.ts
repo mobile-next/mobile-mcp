@@ -1372,6 +1372,7 @@ export const createMcpServer = (): McpServer => {
 			const { process: child, recordingPath, outputPath, startedAt } = recording;
 			activeRecordings.delete(device);
 
+			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
 			child.kill("SIGINT");
 
 			let timeout: NodeJS.Timeout;
@@ -1382,8 +1383,6 @@ export const createMcpServer = (): McpServer => {
 				}, 5 * 60 * 1000);
 			});
 			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => clearTimeout(timeout));
-
-			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
 
 			if (moveError) {
 				const recovery = fs.existsSync(recordingPath) ? ` The recording is at: ${recordingPath}` : "";
