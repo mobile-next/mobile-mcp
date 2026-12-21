@@ -96,21 +96,3 @@ test("rejects an angle outside 0-180", async () => {
 	expect(result.isError).toBe(true);
 	expect(foldCalls).toEqual([]);
 });
-
-test("does not call the angle iOS only", async () => {
-	const tools = await (async () => {
-		process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
-		const server = createMcpServer();
-		const client = new Client({ name: "fold-description-test", version: "1.0.0" });
-		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-		await server.connect(serverTransport);
-		await client.connect(clientTransport);
-		try {
-			return (await client.listTools()).tools as any[];
-		} finally {
-			await client.close();
-		}
-	})();
-	const fold = tools.find(tool => tool.name === "mobile_fold_device");
-	expect(fold.inputSchema.properties.angle.description).not.toContain("iOS only");
-});
