@@ -613,6 +613,22 @@ test.describe("utils", () => {
 			}
 		});
 
+		test("a nonempty temporary directory does not invalidate a saved recording", () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const sibling = path.join(path.dirname(recording), "other.txt");
+			const output = uniqueTempPath("output.mp4");
+			try {
+				fs.writeFileSync(recording, "VIDEO");
+				fs.writeFileSync(sibling, "KEEP");
+				expect(finishRecording(recording, output)).toBeUndefined();
+				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
+				expect(fs.readFileSync(sibling, "utf8")).toBe("KEEP");
+			} finally {
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
 		test("should keep the existing output when a cross-filesystem copy fails", () => {
 			const recording = uniqueTempPath("recording.mp4");
 			const output = uniqueTempPath("existing.mp4");

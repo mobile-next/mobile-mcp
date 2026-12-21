@@ -310,6 +310,10 @@ export function finishRecording(recordingPath: string, outputPath: string): stri
 		return fs.existsSync(recordingPath) ? `${error.message}. The recording is at "${recordingPath}"` : error.message;
 	}
 
-	fs.rmSync(path.dirname(recordingPath), { recursive: true, force: true });
+	try {
+		fs.rmdirSync(path.dirname(recordingPath));
+	} catch {
+		// The video is already saved. Leave a busy or nonempty directory alone.
+	}
 	return undefined;
 }
