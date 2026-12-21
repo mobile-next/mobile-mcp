@@ -101,8 +101,22 @@ export class AndroidRobot implements Robot {
 			.map(line => line.substring("feature:".length));
 	}
 
+	private getCurrentDisplaySize(): string | undefined {
+		// wm size uses the natural orientation even when the foreground app is rotated.
+		try {
+			const displays = this.silentAdb("shell", "dumpsys", "window", "displays").toString();
+			const current = displays.match(/^\s*mDisplayInfo=DisplayInfo\{.*?\bdisplayId 0,.*?\breal ([1-9]\d*) x ([1-9]\d*)\b/m);
+			if (current) {
+				return `${current[1]}x${current[2]}`;
+			}
+		} catch {
+			// Some devices restrict dumpsys. Fall back to wm size.
+		}
+		return undefined;
+	}
+
 	public async getScreenSize(): Promise<ScreenSize> {
-		const screenSize = this.adb("shell", "wm", "size")
+		const screenSize = this.getCurrentDisplaySize() ?? this.adb("shell", "wm", "size")
 			.toString()
 			.split(" ")
 			.pop();
