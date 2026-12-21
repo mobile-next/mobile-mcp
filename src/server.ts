@@ -16,7 +16,7 @@ import { getJpegDimensions } from "./jpeg";
 import { describeCoordinateMapping } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { MobileDevice } from "./mobile-device";
-import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishRecording } from "./utils";
+import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishRecording, finishWindowsRecording } from "./utils";
 import { formatElements } from "./format-elements";
 import { shouldSendEvent } from "./telemetry-quota";
 
@@ -69,7 +69,7 @@ interface ActiveRecording {
 	recordingPath: string;
 	outputPath: string;
 	startedAt: number;
-	moveError?: string;
+	finished: Promise<string | undefined>;
 }
 
 // a package that wraps this server sets these to install and report itself under its own name
@@ -1326,7 +1326,9 @@ export const createMcpServer = (): McpServer => {
 			const child = mobilecli.spawnCommand(args);
 
 			const cleanup = () => {
-				activeRecordings.delete(device);
+				if (activeRecordings.get(device)?.process === child) {
+					activeRecordings.delete(device);
+				}
 			};
 
 			const recording: ActiveRecording = {
@@ -1334,13 +1336,15 @@ export const createMcpServer = (): McpServer => {
 				recordingPath,
 				outputPath,
 				startedAt: Date.now(),
+				// A time limit can close the CLI without a stop request.
+				finished: new Promise(resolve => {
+					child.once("close", () => {
+						resolve(process.platform === "win32" && child.killed
+							? finishWindowsRecording(recordingPath, outputPath)
+							: finishRecording(recordingPath, outputPath));
+					});
+				}),
 			};
-
-			// registered before mobile_stop_screen_recording waits on "close", so the
-			// file is already in place when stop reports it; also covers timeLimit
-			child.on("close", () => {
-				recording.moveError = finishRecording(recordingPath, outputPath);
-			});
 
 			child.on("error", cleanup);
 			child.on("exit", cleanup);
@@ -1370,23 +1374,20 @@ export const createMcpServer = (): McpServer => {
 
 			child.kill("SIGINT");
 
-			await new Promise<void>(resolve => {
-				const timeout = setTimeout(() => {
+			let timeout: NodeJS.Timeout;
+			const stopTimeout = new Promise<string>(resolve => {
+				timeout = setTimeout(() => {
 					child.kill("SIGKILL");
-					resolve();
+					resolve("timed out stopping the recording");
 				}, 5 * 60 * 1000);
-
-				child.on("close", () => {
-					clearTimeout(timeout);
-					resolve();
-				});
 			});
+			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => clearTimeout(timeout));
 
 			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
 
-			if (recording.moveError) {
+			if (moveError) {
 				const recovery = fs.existsSync(recordingPath) ? ` The recording is at: ${recordingPath}` : "";
-				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${recording.moveError}.${recovery}`;
+				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}.${recovery}`;
 			}
 
 			if (!fs.existsSync(outputPath)) {

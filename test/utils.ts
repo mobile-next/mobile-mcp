@@ -11,6 +11,7 @@ import {
 	writeOutputFile,
 	moveOutputFile,
 	finishRecording,
+	finishWindowsRecording,
 	createPrivateOutputPath,
 } from "../src/utils";
 
@@ -432,6 +433,56 @@ test.describe("utils", () => {
 
 	test.describe("finishRecording", () => {
 		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
+
+		test("waits for the daemon to create the recording after the Windows CLI exits", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const output = uniqueTempPath("output.mp4");
+			fs.writeFileSync(output, "OLD");
+			try {
+				const finished = finishWindowsRecording(recording, output);
+				expect(fs.readFileSync(output, "utf8")).toBe("OLD");
+				fs.writeFileSync(recording, "VIDEO");
+				expect(await finished).toBeUndefined();
+				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
+			} finally {
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
+		test("waits for the writer to release a recording even without a custom output", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			fs.writeFileSync(recording, "PARTIAL");
+			const rename = fs.renameSync;
+			let attempts = 0;
+			fs.renameSync = (from, to) => {
+				if (from === recording && ++attempts === 1) {
+					throw Object.assign(new Error("sharing violation"), { code: "EBUSY" });
+				}
+				rename(from, to);
+			};
+			try {
+				expect(await finishWindowsRecording(recording, recording)).toBeUndefined();
+				expect(attempts).toBe(2);
+			} finally {
+				fs.renameSync = rename;
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
+		test("keeps an existing output when the daemon leaves an empty file", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const output = uniqueTempPath("output.mp4");
+			fs.writeFileSync(recording, "");
+			fs.writeFileSync(output, "OLD");
+			try {
+				expect(await finishWindowsRecording(recording, output, 0)).toContain("timed out");
+				expect(fs.readFileSync(output, "utf8")).toBe("OLD");
+			} finally {
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
 
 		// rename fails with EXDEV when the private directory and the output live on
 		// different filesystems; simulate that and a copy that fails halfway

@@ -2,6 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ActionableError, LaunchAppOptions } from "./robot";
 
 export function validatePackageName(packageName: string): void {
@@ -203,6 +204,32 @@ export function moveOutputFile(from: string, to: string): void {
 	}
 
 	fs.rmSync(from);
+}
+
+// On Windows SIGINT terminates the CLI client immediately. The daemon then
+// finishes muxing the video or pulling it from the emulator. Both writers
+// deny rename while open, so probe the private file without moving it.
+export async function finishWindowsRecording(recordingPath: string, outputPath: string, timeoutMs = 30000): Promise<string | undefined> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		try {
+			fs.renameSync(recordingPath, recordingPath);
+			if (fs.statSync(recordingPath).size > 0) {
+				break;
+			}
+		} catch (error: any) {
+			if (error.code !== "ENOENT" && error.code !== "EBUSY") {
+				return error.message;
+			}
+		}
+
+		if (Date.now() >= deadline) {
+			return "timed out waiting for mobilecli to finish writing the recording";
+		}
+		await sleep(100);
+	}
+
+	return finishRecording(recordingPath, outputPath);
 }
 
 // moves a finished recording from its private directory to the requested
