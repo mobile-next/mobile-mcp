@@ -169,6 +169,24 @@ test.describe("MobileDevice", () => {
 			expect(result[3].label).toBeUndefined();
 		});
 
+		test("keeps autocomplete hints separate from entered text and ignores ordinary TextViews", async () => {
+			const field = { placeholder: "Labels", text: "", rect: { x: 0, y: 0, width: 100, height: 40 } };
+			const elements = [
+				{ ...field, type: "android.widget.MultiAutoCompleteTextView" },
+				{ ...field, type: "android.widget.MultiAutoCompleteTextView", text: "Labels", value: "Labels" },
+				{ ...field, type: "android.widget.AutoCompleteTextView" },
+				{ ...field, type: "android.widget.TextView" },
+			];
+			const { device } = createMockMobileDevice(JSON.stringify({ status: "ok", data: { elements } }));
+
+			const result = await device.getElementsOnScreen();
+			expect(result[0]).toMatchObject({ label: "Labels", text: "" });
+			expect(result[0].value).toBeUndefined();
+			expect(result[1]).toMatchObject({ label: "Labels", text: "Labels", value: "Labels" });
+			expect(result[2].label).toBe("Labels");
+			expect(result[3].label).toBeUndefined();
+		});
+
 		test("getElementsOnScreen should keep ref, selected, checked and enabled from dump ui", async () => {
 			const dump = { status: "ok", data: { elements: [{
 				ref: "e1", type: "Switch", label: "Wi-Fi", rect: { x: 0, y: 0, width: 100, height: 40 },
