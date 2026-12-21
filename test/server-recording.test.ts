@@ -7,9 +7,10 @@ import path from "node:path";
 import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
-test("a stopped recording holds its output until the file is saved", async () => {
+async function checkOutputReservation(useTempPath: boolean) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recording-test-"));
-	const output = path.join(dir, "capture.mp4");
+	const tmpdir = os.tmpdir;
+	let output: string | undefined = useTempPath ? undefined : path.join(dir, "capture.mp4");
 	const device = "emulator-5554";
 	const execute = Mobilecli.prototype.executeCommand;
 	const spawn = Mobilecli.prototype.spawnCommand;
@@ -18,7 +19,9 @@ test("a stopped recording holds its output until the file is saved", async () =>
 	Mobilecli.prototype.executeCommand = args => args[0] === "--version" ? "mobilecli version 1.0.29"
 		: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 	Mobilecli.prototype.spawnCommand = args => {
-		fs.writeFileSync(args[args.indexOf("--output") + 1], "VIDEO");
+		const file = args[args.indexOf("--output") + 1];
+		fs.writeFileSync(file, "VIDEO");
+		output ??= file;
 		return child;
 	};
 
@@ -28,6 +31,14 @@ test("a stopped recording holds its output until the file is saved", async () =>
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	const start = () => client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
 	try {
+		if (useTempPath) {
+			// A temporary directory can be reached through a link, e.g. /var on macOS.
+			const real = path.join(dir, "real");
+			const alias = path.join(dir, "alias");
+			fs.mkdirSync(real);
+			fs.symlinkSync(real, alias, "junction");
+			os.tmpdir = () => alias;
+		}
 		await server.connect(serverTransport);
 		await client.connect(clientTransport);
 		expect((await start()).isError).toBeFalsy();
@@ -38,14 +49,18 @@ test("a stopped recording holds its output until the file is saved", async () =>
 		child.emit("close");
 		expect((await stopping).isError).toBeFalsy();
 		expect(overlapping.isError).toBe(true);
-		expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
+		expect(fs.readFileSync(output!, "utf8")).toBe("VIDEO");
 		expect((await start()).isError).toBeFalsy();
 		child.emit("exit");
 		child.emit("close");
 	} finally {
+		os.tmpdir = tmpdir;
 		Mobilecli.prototype.executeCommand = execute;
 		Mobilecli.prototype.spawnCommand = spawn;
 		await client.close();
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-});
+}
+
+test("a stopped recording holds its output until the file is saved", () => checkOutputReservation(false));
+test("a temporary recording reserves its path through a linked directory", () => checkOutputReservation(true));

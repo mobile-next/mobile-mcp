@@ -1323,6 +1323,8 @@ export const createMcpServer = (): McpServer => {
 			// and we move the result to `output` once it is done
 			const recordingPath = createPrivateOutputPath(`screen-recording-${Date.now()}.mp4`);
 			const outputPath = destination || recordingPath;
+			// A caller can pass the temporary path back as an explicit output.
+			const key = outputKey(destination ?? validateOutputPath(recordingPath));
 
 			const args = ["screenrecord", "--device", device, "--output", recordingPath, "--silent"];
 			if (timeLimit !== undefined) {
@@ -1332,7 +1334,6 @@ export const createMcpServer = (): McpServer => {
 			const child = mobilecli.spawnCommand(args);
 			// The daemon may still be writing after the CLI exits. Reserve the
 			// destination until the move finishes, including for time-limited captures.
-			const key = outputKey(outputPath);
 			recordingOutputs.add(key);
 
 			const cleanup = () => {
