@@ -157,6 +157,18 @@ test.describe("MobileDevice", () => {
 
 	test.describe("element state", () => {
 
+		test("uses the Android EditText placeholder as a fallback label without changing the field text", async () => {
+			const field = { type: "android.widget.EditText", text: "", placeholder: "Name", rect: { x: 1, y: 2, width: 30, height: 40 } };
+			const elements = [field, { ...field, label: "Account" }, { ...field, text: "Ada", label: "" }, { ...field, type: "TextField" }];
+			const { device } = createMockMobileDevice(JSON.stringify({ status: "ok", data: { elements } }));
+
+			const result = await device.getElementsOnScreen();
+			expect(result[0]).toMatchObject({ label: "Name", text: "" });
+			expect(result[1].label).toBe("Account");
+			expect(result[2]).toMatchObject({ label: "Name", text: "Ada" });
+			expect(result[3].label).toBeUndefined();
+		});
+
 		test("getElementsOnScreen should keep ref, selected, checked and enabled from dump ui", async () => {
 			const dump = { status: "ok", data: { elements: [{
 				ref: "e1", type: "Switch", label: "Wi-Fi", rect: { x: 0, y: 0, width: 100, height: 40 },

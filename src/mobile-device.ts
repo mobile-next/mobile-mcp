@@ -33,6 +33,7 @@ interface UIElementResponse {
 	ref?: string;
 	type: string;
 	label?: string;
+	placeholder?: string;
 	text?: string;
 	name?: string;
 	value?: string;
@@ -85,7 +86,7 @@ interface ClipboardResponse {
 const flattenUIElement = (element: UIElementResponse): ScreenElement[] => {
 	const screenElement: ScreenElement = {
 		type: element.type,
-		label: element.label,
+		label: element.type === "android.widget.EditText" ? element.label || element.placeholder : element.label,
 		text: element.text,
 		name: element.name,
 		value: element.value,
