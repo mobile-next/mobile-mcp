@@ -224,7 +224,9 @@ export async function finishWindowsRecording(recordingPath: string, outputPath: 
 		}
 
 		if (Date.now() >= deadline) {
-			return "timed out waiting for mobilecli to finish writing the recording";
+			// The daemon may create this file after we stop waiting. It will no
+			// longer be moved to the requested output.
+			return `timed out waiting for mobilecli to finish writing the recording. Check later for a complete file at "${recordingPath}"`;
 		}
 		await sleep(100);
 	}
@@ -246,8 +248,8 @@ export function finishRecording(recordingPath: string, outputPath: string): stri
 	try {
 		moveOutputFile(recordingPath, validateOutputPath(outputPath));
 	} catch (error: any) {
-		// keep the private directory, the recording is still in it
-		return error.message;
+		// Only report a saved recording once the writer has finished.
+		return fs.existsSync(recordingPath) ? `${error.message}. The recording is at "${recordingPath}"` : error.message;
 	}
 
 	fs.rmSync(path.dirname(recordingPath), { recursive: true, force: true });

@@ -470,19 +470,27 @@ test.describe("utils", () => {
 			}
 		});
 
-		test("keeps an existing output when the daemon leaves an empty file", async () => {
-			const recording = createPrivateOutputPath("recording.mp4");
-			const output = uniqueTempPath("output.mp4");
-			fs.writeFileSync(recording, "");
-			fs.writeFileSync(output, "OLD");
-			try {
-				expect(await finishWindowsRecording(recording, output, 0)).toContain("timed out");
-				expect(fs.readFileSync(output, "utf8")).toBe("OLD");
-			} finally {
-				fs.rmSync(output, { force: true });
-				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
-			}
-		});
+		for (const state of ["missing", "empty"]) {
+			test(`reports the private path when the recording is ${state} at timeout`, async () => {
+				const recording = createPrivateOutputPath("recording.mp4");
+				const output = uniqueTempPath("output.mp4");
+				fs.writeFileSync(output, "OLD");
+				if (state === "empty") {
+					fs.writeFileSync(recording, "");
+				}
+				try {
+					const error = await finishWindowsRecording(recording, output, 0);
+					expect(error).toContain("timed out");
+					expect(error).toContain(recording);
+					expect(error).not.toContain("The recording is at");
+					fs.writeFileSync(recording, "LATE");
+					expect(fs.readFileSync(output, "utf8")).toBe("OLD");
+				} finally {
+					fs.rmSync(output, { force: true });
+					fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+				}
+			});
+		}
 
 		// rename fails with EXDEV when the private directory and the output live on
 		// different filesystems; simulate that and a copy that fails halfway

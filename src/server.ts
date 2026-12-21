@@ -66,7 +66,6 @@ export const formatAvailableDevices = (devices: MobilecliDevice[]): string => {
 
 interface ActiveRecording {
 	process: ChildProcess;
-	recordingPath: string;
 	outputPath: string;
 	startedAt: number;
 	finished: Promise<string | undefined>;
@@ -1344,7 +1343,6 @@ export const createMcpServer = (): McpServer => {
 
 			const recording: ActiveRecording = {
 				process: child,
-				recordingPath,
 				outputPath,
 				startedAt: Date.now(),
 				// A time limit can close the CLI without a stop request.
@@ -1380,7 +1378,7 @@ export const createMcpServer = (): McpServer => {
 				throw new ActionableError(`No active recording found for device "${device}". Start a recording first with mobile_start_screen_recording.`);
 			}
 
-			const { process: child, recordingPath, outputPath, startedAt } = recording;
+			const { process: child, outputPath, startedAt } = recording;
 			activeRecordings.delete(device);
 
 			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
@@ -1400,8 +1398,7 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			if (moveError) {
-				const recovery = fs.existsSync(recordingPath) ? ` The recording is at: ${recordingPath}` : "";
-				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}.${recovery}`;
+				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}.`;
 			}
 
 			if (!fs.existsSync(outputPath)) {
