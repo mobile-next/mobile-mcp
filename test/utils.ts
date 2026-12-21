@@ -440,8 +440,34 @@ test.describe("utils", () => {
 			header.write(type, 4);
 			return Buffer.concat([header, Buffer.from(contents)]);
 		};
+		const stopped = { killed: true, exitCode: null };
 		const movie = box("moov", "index");
 		const media = box("mdat", "video");
+
+		test("a time-limited recording only replaces the previous output after a successful exit with a complete file", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const output = uniqueTempPath("previous.mp4");
+			const complete = Buffer.concat([movie, media]);
+			const exited = { killed: false, exitCode: 0 };
+			try {
+				fs.writeFileSync(output, "PREVIOUS");
+				fs.writeFileSync(recording, complete);
+				expect(await finishWindowsRecording(recording, output, { killed: false, exitCode: 1 })).toContain("exit code 1");
+				expect(fs.readFileSync(output, "utf8")).toBe("PREVIOUS");
+				expect(fs.readFileSync(recording)).toEqual(complete);
+
+				fs.writeFileSync(recording, media);
+				expect(await finishWindowsRecording(recording, output, exited)).toContain("incomplete MP4");
+				expect(fs.readFileSync(output, "utf8")).toBe("PREVIOUS");
+
+				fs.writeFileSync(recording, complete);
+				expect(await finishWindowsRecording(recording, output, exited)).toBeUndefined();
+				expect(fs.readFileSync(output)).toEqual(complete);
+			} finally {
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
 
 		test("leaves incomplete recordings in place without replacing the previous output", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
@@ -456,12 +482,12 @@ test.describe("utils", () => {
 					Buffer.concat([movie, box("mdat", "", 1)]),
 				]) {
 					fs.writeFileSync(recording, data);
-					const error = await finishWindowsRecording(recording, output);
+					const error = await finishWindowsRecording(recording, output, stopped);
 					expect(error).toContain("incomplete MP4");
 					expect(error).toContain(recording);
 					expect(fs.readFileSync(output, "utf8")).toBe("PREVIOUS");
 					expect(fs.readFileSync(recording)).toEqual(data);
-					expect(await finishWindowsRecording(recording, recording)).toContain("incomplete MP4");
+					expect(await finishWindowsRecording(recording, recording, stopped)).toContain("incomplete MP4");
 				}
 			} finally {
 				fs.rmSync(output, { force: true });
@@ -476,7 +502,7 @@ test.describe("utils", () => {
 			try {
 				for (const data of [box("mdat", "video", 0), Buffer.concat([box("mdat", "", 1), extendedSize, Buffer.from("video")])]) {
 					fs.writeFileSync(recording, Buffer.concat([box("free", ""), movie, data]));
-					expect(await finishWindowsRecording(recording, recording)).toBeUndefined();
+					expect(await finishWindowsRecording(recording, recording, stopped)).toBeUndefined();
 				}
 			} finally {
 				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
@@ -488,7 +514,7 @@ test.describe("utils", () => {
 			const output = uniqueTempPath("output.mp4");
 			fs.writeFileSync(output, "OLD");
 			try {
-				const finished = finishWindowsRecording(recording, output);
+				const finished = finishWindowsRecording(recording, output, stopped);
 				expect(fs.readFileSync(output, "utf8")).toBe("OLD");
 				const video = Buffer.concat([media, movie]);
 				fs.writeFileSync(recording, video);
@@ -512,7 +538,7 @@ test.describe("utils", () => {
 				rename(from, to);
 			};
 			try {
-				expect(await finishWindowsRecording(recording, recording)).toBeUndefined();
+				expect(await finishWindowsRecording(recording, recording, stopped)).toBeUndefined();
 				expect(attempts).toBe(2);
 			} finally {
 				fs.renameSync = rename;
@@ -529,7 +555,7 @@ test.describe("utils", () => {
 					fs.writeFileSync(recording, "");
 				}
 				try {
-					const error = await finishWindowsRecording(recording, output, 0);
+					const error = await finishWindowsRecording(recording, output, stopped, 0);
 					expect(error).toContain("timed out");
 					expect(error).toContain(recording);
 					expect(error).not.toContain("The recording is at");

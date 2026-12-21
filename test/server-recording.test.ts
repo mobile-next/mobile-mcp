@@ -15,12 +15,15 @@ async function checkOutputReservation(useTempPath: boolean) {
 	const execute = Mobilecli.prototype.executeCommand;
 	const spawn = Mobilecli.prototype.spawnCommand;
 	const child = new EventEmitter() as any;
+	child.exitCode = 0;
+	// Two nine-byte MP4 boxes with one byte of payload each.
+	const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
 	child.kill = () => child.emit("exit");
 	Mobilecli.prototype.executeCommand = args => args[0] === "--version" ? "mobilecli version 1.0.29"
 		: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 	Mobilecli.prototype.spawnCommand = args => {
 		const file = args[args.indexOf("--output") + 1];
-		fs.writeFileSync(file, "VIDEO");
+		fs.writeFileSync(file, video);
 		output ??= file;
 		return child;
 	};
@@ -49,7 +52,7 @@ async function checkOutputReservation(useTempPath: boolean) {
 		child.emit("close");
 		expect((await stopping).isError).toBeFalsy();
 		expect(overlapping.isError).toBe(true);
-		expect(fs.readFileSync(output!, "utf8")).toBe("VIDEO");
+		expect(fs.readFileSync(output!)).toEqual(video);
 		expect((await start()).isError).toBeFalsy();
 		child.emit("exit");
 		child.emit("close");

@@ -1348,10 +1348,15 @@ export const createMcpServer = (): McpServer => {
 				// A time limit can close the CLI without a stop request.
 				finished: new Promise<string | undefined>(resolve => {
 					child.once("close", () => {
-						resolve(process.platform === "win32" && child.killed
-							? finishWindowsRecording(recordingPath, outputPath)
+						resolve(process.platform === "win32"
+							? finishWindowsRecording(recordingPath, outputPath, child)
 							: finishRecording(recordingPath, outputPath));
 					});
+				}).then(error => {
+					if (process.platform === "win32" && error && !child.killed) {
+						trace(`Could not save recording to ${outputPath}: ${error}`);
+					}
+					return error;
 				}).finally(() => recordingOutputs.delete(key)),
 			};
 
