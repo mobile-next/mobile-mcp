@@ -1,6 +1,8 @@
 import { Mobilecli, MobilecliDevice } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
 
+import { XMLParser } from "fast-xml-parser";
+
 interface InstalledAppsResponse {
 	status: "ok",
 	data: Array<{
@@ -112,6 +114,34 @@ const formatGesturePoint = (point: GesturePoint): string => {
 	}
 
 	return `${Math.round(point.x)},${Math.round(point.y)}`;
+};
+
+// When the Android device server is unavailable, mobilecli falls back to
+// UiAutomator. Keep its native attributes and the device server's array shape.
+const parseUiAutomatorHierarchy = (rawData: string): unknown => {
+	// Some Android versions append a status line directly after the closing tag.
+	const xml = rawData.replace(/<\/hierarchy>\s*UI hier(?:chary|archy) dumped to: .*\s*$/, "</hierarchy>");
+	const parser = new XMLParser({
+		ignoreDeclaration: true,
+		ignoreAttributes: false,
+		attributeNamePrefix: "",
+		trimValues: false,
+		// Android writes a newline inside an attribute as &#10;
+		htmlEntities: true,
+		updateTag: name => name === "node" ? "children" : name,
+		isArray: name => name === "children",
+	});
+
+	try {
+		const { children, ...attributes } = parser.parse(xml, true).hierarchy;
+		if (Array.isArray(children)) {
+			return { hierarchy: children, ...attributes };
+		}
+	} catch {
+		// Parser errors can include text from the screen.
+	}
+
+	throw new ActionableError("Could not read the Android UiAutomator hierarchy. Retry the screen dump");
 };
 
 export class MobileDevice implements Robot {
@@ -355,9 +385,9 @@ export class MobileDevice implements Robot {
 			throw new ActionableError("No raw UI hierarchy was returned for this device. Its screen may be off or locked, or the installed mobilecli version may not support raw UI dumps");
 		}
 
-		// mobilecli returns android rawData as a json string, ios as an object
+		// iOS returns an object. Android returns a JSON or XML string.
 		if (typeof rawData === "string") {
-			return JSON.parse(rawData);
+			return rawData.trimStart().startsWith("<") ? parseUiAutomatorHierarchy(rawData) : JSON.parse(rawData);
 		}
 
 		return rawData;
