@@ -171,7 +171,12 @@ export class AndroidRobot implements Robot {
 				throw new Error("No launcher activity found");
 			}
 
-			this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", this.escapeShellText(component));
+			// am can report a failed start on stderr with exit code 0, even after a successful query.
+			const activity = this.escapeShellText(component);
+			const output = this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", activity, "2>&1").toString();
+			if (/^Error:/m.test(output)) {
+				throw new Error(output);
+			}
 		} catch (error) {
 			throw new ActionableError(`Failed launching app with package name "${packageName}", please make sure it exists`);
 		}
