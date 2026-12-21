@@ -145,6 +145,33 @@ export class AndroidRobot implements Robot {
 			.map(line => line.substring("package:".length));
 	}
 
+	// Android 6 and earlier lack cmd package. Keep the old launcher there, but undo
+	// monkey's rotation reset even when it fails or the setting was originally absent.
+	private launchWithMonkey(packageName: string): void {
+		const rotation = ["user_rotation", "accelerometer_rotation"].map(key => {
+			const value = this.silentAdb("shell", "settings", "get", "system", key).toString().trim();
+			if (!/^(?:[0-3]|null)$/.test(value)) {
+				throw new Error("Cannot read rotation settings");
+			}
+			return { key, value };
+		});
+
+		try {
+			const output = this.silentAdb("shell", "monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1").toString();
+			if (!output.includes("Events injected: 1")) {
+				throw new Error(output);
+			}
+		} finally {
+			for (const { key, value } of rotation) {
+				if (value === "null") {
+					this.silentAdb("shell", "settings", "delete", "system", key);
+				} else {
+					this.silentAdb("shell", "settings", "put", "system", key, value);
+				}
+			}
+		}
+	}
+
 	public async launchApp(packageName: string, options: LaunchAppOptions = {}): Promise<void> {
 		validatePackageName(packageName);
 		rejectLaunchArgumentsAndEnvironment(options);
@@ -162,8 +189,11 @@ export class AndroidRobot implements Robot {
 		try {
 			// monkey releases the user's rotation lock on exit. Start a launcher activity directly instead.
 			const intent = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"];
-			const component = this.silentAdb("shell", "cmd", "package", "query-activities", "--components", ...intent, "-p", packageName)
-				.toString()
+			const result = this.silentAdb("shell", "cmd", "package", "query-activities", "--components", ...intent, "-p", packageName).toString();
+			if (result.includes("cmd: not found")) {
+				return this.launchWithMonkey(packageName);
+			}
+			const component = result
 				.split("\n")
 				.map(line => line.trim())
 				.find(line => line.startsWith(`${packageName}/`));
