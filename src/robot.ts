@@ -162,7 +162,7 @@ export interface Robot {
 	 * Collect NDJSON until `limit` entries arrive or the idle or total timeout expires.
 	 * Filters use key=value or key!=value syntax. Optional, not all robots support it.
 	 */
-	getLogs?(limit: number, filters: string[], timeoutMs: number, timeoutMode?: "idle" | "total"): Promise<string>;
+	getLogs?(limit: number, filters: string[], timeoutMs: number, timeoutMode?: "idle" | "total", signal?: AbortSignal): Promise<string>;
 
 	/**
 	 * Launch an app.

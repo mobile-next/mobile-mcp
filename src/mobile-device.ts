@@ -394,18 +394,38 @@ export class MobileDevice implements Robot {
 		this.runCommandWithText(["io", "clipboard", "set"], text);
 	}
 
-	public getLogs(limit: number, filters: string[], timeoutMs: number, timeoutMode: "idle" | "total" = "idle"): Promise<string> {
+	public getLogs(limit: number, filters: string[], timeoutMs: number, timeoutMode: "idle" | "total" = "idle", signal?: AbortSignal): Promise<string> {
+		signal?.throwIfAborted();
 		const args = ["device", "logs", "--limit", String(limit), ...filters.flatMap(filter => ["--filter", filter]), "--device", this.deviceId];
 		const child = this.mobilecli.spawnCommand(args, true);
 
 		return new Promise((resolve, reject) => {
 			const stdout: Buffer[] = [];
 			const stderr: Buffer[] = [];
-			const timer = setTimeout(() => child.kill(), timeoutMs);
+			let forceKill: NodeJS.Timeout | undefined;
+			const stop = () => {
+				if (forceKill) {
+					return;
+				}
+
+				// On POSIX mobilecli can wait another minute for the daemon after SIGTERM.
+				forceKill = setTimeout(() => child.kill("SIGKILL"), 1000);
+				child.kill();
+			};
+			const timer = setTimeout(stop, timeoutMs);
+			signal?.addEventListener("abort", stop, { once: true });
+			const cleanup = () => {
+				clearTimeout(timer);
+				clearTimeout(forceKill);
+				signal?.removeEventListener("abort", stop);
+			};
 
 			child.stdout?.on("data", (chunk: Buffer) => {
+				if (forceKill) {
+					return;
+				}
 				stdout.push(chunk);
-				if (timeoutMode === "idle" && !child.killed) {
+				if (timeoutMode === "idle") {
 					timer.refresh();
 				}
 			});
@@ -413,12 +433,12 @@ export class MobileDevice implements Robot {
 			child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
 
 			child.on("error", err => {
-				clearTimeout(timer);
+				cleanup();
 				reject(err);
 			});
 
 			child.on("close", code => {
-				clearTimeout(timer);
+				cleanup();
 				if (code !== 0 && !child.killed) {
 					reject(new Error(`mobilecli device logs failed with code ${code}: ${Buffer.concat(stderr).toString().trim()}`));
 					return;

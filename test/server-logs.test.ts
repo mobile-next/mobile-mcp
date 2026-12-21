@@ -1,28 +1,46 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { EventEmitter, once } from "node:events";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { MobileDevice } from "../src/mobile-device";
 import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
-test("log filters use a total deadline and unfiltered calls keep the idle timeout", async ({}, testInfo) => {
-	const device = "emulator-5554";
-	const execute = Mobilecli.prototype.executeCommand;
+const device = "emulator-5554";
+
+async function withLogClient(run: (client: Client, commands: string[]) => Promise<void>) {
+	const { executeCommand, spawnCommand } = Mobilecli.prototype;
 	const getLogs = MobileDevice.prototype.getLogs;
-	const calls: Parameters<MobileDevice["getLogs"]>[] = [];
 	const env = process.env;
 	const client = new Client({ name: "logs-test", version: "1.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+	const commands: string[] = [];
 	try {
 		process.env = { ...env, MOBILEMCP_DISABLE_TELEMETRY: "1", MOBILEMCP_LEGACY_ROBOT: "0" };
-		Mobilecli.prototype.executeCommand = args => args[0] === "--version" ? "mobilecli version 1.0.29"
-			: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
-		MobileDevice.prototype.getLogs = async (...args) => {
-			calls.push(args);
-			return "";
+		Mobilecli.prototype.executeCommand = args => {
+			commands.push(args[0]);
+			return args[0] === "--version" ? "mobilecli version 1.0.29"
+				: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 		};
 		await createMcpServer().connect(serverTransport);
 		await client.connect(clientTransport);
+		await run(client, commands);
+	} finally {
+		MobileDevice.prototype.getLogs = getLogs;
+		Mobilecli.prototype.executeCommand = executeCommand;
+		Mobilecli.prototype.spawnCommand = spawnCommand;
+		process.env = env;
+		await client.close();
+	}
+}
+
+test("log filters use a total deadline and unfiltered calls keep the idle timeout", async ({}, testInfo) => {
+	await withLogClient(async client => {
+		const calls: Parameters<MobileDevice["getLogs"]>[] = [];
+		MobileDevice.prototype.getLogs = async (limit, filters, timeout, mode) => {
+			calls.push([limit, filters, timeout, mode]);
+			return "";
+		};
 		const logs = (args: Record<string, unknown>) => client.callTool({
 			name: "mobile_get_device_logs", arguments: { device, limit: 8, ...args }
 		});
@@ -43,10 +61,38 @@ test("log filters use a total deadline and unfiltered calls keep the idle timeou
 			[8, filter, 5000, "total"],
 			[8, [], 2000, "total"],
 		]);
-	} finally {
-		MobileDevice.prototype.getLogs = getLogs;
-		Mobilecli.prototype.executeCommand = execute;
-		process.env = env;
-		await client.close();
-	}
+	});
+});
+
+test("cancelling a log capture preserves the file and stops the batch", async ({}, testInfo) => {
+	await withLogClient(async (client, commands) => {
+		const child = new EventEmitter() as any;
+		child.stdout = new EventEmitter();
+		child.kill = () => {
+			child.killed = true;
+			child.emit("close", null);
+		};
+		Mobilecli.prototype.spawnCommand = () => {
+			child.emit("started");
+			return child;
+		};
+		const saveTo = testInfo.outputPath("existing.jsonl");
+		writeFileSync(saveTo, "PREVIOUS");
+		const controller = new AbortController();
+		const started = once(child, "started");
+		const call = client.callTool({
+			name: "mobile_batch_commands", arguments: { device, stopOnError: false, steps: [
+				{ name: "mobile_get_device_logs", arguments: { saveTo, timeoutSeconds: 2 } },
+				{ name: "mobile_list_available_devices", arguments: {} },
+			] }
+		}, { signal: controller.signal });
+		await started;
+		child.stdout.emit("data", Buffer.from('{"message":"partial"}\n'));
+		controller.abort();
+		await expect(call).rejects.toThrow();
+		await client.ping();
+		expect(child.killed).toBe(true);
+		expect(readFileSync(saveTo, "utf8")).toBe("PREVIOUS");
+		expect(commands).toEqual(["--version", "devices"]);
+	});
 });
