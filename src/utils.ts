@@ -206,6 +206,47 @@ export function moveOutputFile(from: string, to: string): void {
 	fs.rmSync(from);
 }
 
+// A stopped writer can leave a nonempty file without its movie index. Walk
+// only top-level MP4 box headers so the media payload never enters memory.
+function hasMp4RecordingBoxes(file: string): boolean {
+	const fd = fs.openSync(file, "r");
+	try {
+		const { size } = fs.fstatSync(fd);
+		const header = Buffer.alloc(8);
+		let movie = false;
+		let media = false;
+		for (let offset = 0; offset < size;) {
+			if (fs.readSync(fd, header, 0, 8, offset) !== 8) {
+				return false;
+			}
+			const type = header.toString("latin1", 4, 8);
+			let length = header.readUInt32BE(0);
+			let headerSize = 8;
+			// 1 introduces a 64-bit size. 0 extends the box to the end of the file.
+			if (length === 1) {
+				if (fs.readSync(fd, header, 0, 8, offset + 8) !== 8) {
+					return false;
+				}
+				headerSize = 16;
+				length = Number(header.readBigUInt64BE());
+			} else if (length === 0) {
+				length = size - offset;
+			}
+			if (length < headerSize || length > size - offset) {
+				return false;
+			}
+			if (length > headerSize) {
+				movie ||= type === "moov";
+				media ||= type === "mdat";
+			}
+			offset += length;
+		}
+		return movie && media;
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
 // On Windows SIGINT terminates the CLI client immediately. The daemon then
 // finishes muxing the video or pulling it from the emulator. Both writers
 // deny rename while open, so probe the private file without moving it.
@@ -215,6 +256,10 @@ export async function finishWindowsRecording(recordingPath: string, outputPath: 
 		try {
 			fs.renameSync(recordingPath, recordingPath);
 			if (fs.statSync(recordingPath).size > 0) {
+				// Once the CLI has been killed it cannot report a failed pull or mux.
+				if (!hasMp4RecordingBoxes(recordingPath)) {
+					return `mobilecli left an incomplete MP4 at "${recordingPath}"`;
+				}
 				break;
 			}
 		} catch (error: any) {

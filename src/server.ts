@@ -1398,7 +1398,11 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			if (moveError) {
-				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}.`;
+				const message = `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}`;
+				if (process.platform === "win32" && child.killed) {
+					throw new ActionableError(message);
+				}
+				return `${message}.`;
 			}
 
 			if (!fs.existsSync(outputPath)) {

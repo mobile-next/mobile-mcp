@@ -434,6 +434,55 @@ test.describe("utils", () => {
 	test.describe("finishRecording", () => {
 		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
 
+		const box = (type: string, contents: string, size = contents.length + 8): Buffer => {
+			const header = Buffer.alloc(8);
+			header.writeUInt32BE(size);
+			header.write(type, 4);
+			return Buffer.concat([header, Buffer.from(contents)]);
+		};
+		const movie = box("moov", "index");
+		const media = box("mdat", "video");
+
+		test("leaves incomplete recordings in place without replacing the previous output", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const output = uniqueTempPath("previous.mp4");
+			fs.writeFileSync(output, "PREVIOUS");
+			try {
+				for (const data of [
+					movie, media, box("mdat", "contains moov text"),
+					Buffer.concat([media, movie.subarray(0, -1)]),
+					Buffer.concat([movie, media.subarray(0, -1)]),
+					Buffer.concat([movie, box("mdat", "")]),
+					Buffer.concat([movie, box("mdat", "", 1)]),
+				]) {
+					fs.writeFileSync(recording, data);
+					const error = await finishWindowsRecording(recording, output);
+					expect(error).toContain("incomplete MP4");
+					expect(error).toContain(recording);
+					expect(fs.readFileSync(output, "utf8")).toBe("PREVIOUS");
+					expect(fs.readFileSync(recording)).toEqual(data);
+					expect(await finishWindowsRecording(recording, recording)).toContain("incomplete MP4");
+				}
+			} finally {
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
+		test("accepts a leading index and media with a 64-bit size or extending to EOF", async () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const extendedSize = Buffer.alloc(8);
+			extendedSize.writeBigUInt64BE(21n);
+			try {
+				for (const data of [box("mdat", "video", 0), Buffer.concat([box("mdat", "", 1), extendedSize, Buffer.from("video")])]) {
+					fs.writeFileSync(recording, Buffer.concat([box("free", ""), movie, data]));
+					expect(await finishWindowsRecording(recording, recording)).toBeUndefined();
+				}
+			} finally {
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
 		test("waits for the daemon to create the recording after the Windows CLI exits", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const output = uniqueTempPath("output.mp4");
@@ -441,9 +490,10 @@ test.describe("utils", () => {
 			try {
 				const finished = finishWindowsRecording(recording, output);
 				expect(fs.readFileSync(output, "utf8")).toBe("OLD");
-				fs.writeFileSync(recording, "VIDEO");
+				const video = Buffer.concat([media, movie]);
+				fs.writeFileSync(recording, video);
 				expect(await finished).toBeUndefined();
-				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
+				expect(fs.readFileSync(output)).toEqual(video);
 			} finally {
 				fs.rmSync(output, { force: true });
 				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
@@ -452,7 +502,7 @@ test.describe("utils", () => {
 
 		test("waits for the writer to release a recording even without a custom output", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
-			fs.writeFileSync(recording, "PARTIAL");
+			fs.writeFileSync(recording, Buffer.concat([movie, media]));
 			const rename = fs.renameSync;
 			let attempts = 0;
 			fs.renameSync = (from, to) => {
