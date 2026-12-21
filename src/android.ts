@@ -148,27 +148,47 @@ export class AndroidRobot implements Robot {
 	// Android 6 and earlier lack cmd package. Keep the old launcher there, but undo
 	// monkey's rotation reset even when it fails or the setting was originally absent.
 	private launchWithMonkey(packageName: string): void {
+		const read = (key: string) => this.silentAdb("shell", "settings", "get", "system", key).toString().trim();
 		const rotation = ["user_rotation", "accelerometer_rotation"].map(key => {
-			const value = this.silentAdb("shell", "settings", "get", "system", key).toString().trim();
-			if (!/^(?:[0-3]|null)$/.test(value)) {
-				throw new Error("Cannot read rotation settings");
+			try {
+				const value = read(key);
+				if (/^(?:[0-3]|null)$/.test(value)) {
+					return { key, value };
+				}
+			} catch (error) {
+				// A failed read and an invalid value both make it unsafe to launch.
 			}
-			return { key, value };
+			throw new ActionableError(`Cannot read Android setting ${key}. Check ADB access before launching the app.`);
 		});
 
+		let launched = false;
 		try {
 			const output = this.silentAdb("shell", "monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1").toString();
-			if (!output.includes("Events injected: 1")) {
-				throw new Error(output);
-			}
-		} finally {
-			for (const { key, value } of rotation) {
+			launched = output.includes("Events injected: 1");
+		} catch (error) {
+			// Even a failed monkey invocation can change rotation.
+		}
+
+		// Older versions of settings can exit successfully after a failed write.
+		const failed = rotation.filter(({ key, value }) => {
+			try {
 				if (value === "null") {
 					this.silentAdb("shell", "settings", "delete", "system", key);
 				} else {
 					this.silentAdb("shell", "settings", "put", "system", key, value);
 				}
+				return read(key) !== value;
+			} catch (error) {
+				return true;
 			}
+		});
+
+		if (failed.length) {
+			const status = launched ? "Launched" : "Failed launching";
+			throw new ActionableError(`${status} "${packageName}". Could not restore Android settings: ${failed.map(item => item.key).join(", ")}. Check screen rotation on the device.`);
+		}
+		if (!launched) {
+			throw new Error("Monkey failed to launch the app");
 		}
 	}
 
@@ -208,6 +228,9 @@ export class AndroidRobot implements Robot {
 				throw new Error(output);
 			}
 		} catch (error) {
+			if (error instanceof ActionableError) {
+				throw error;
+			}
 			throw new ActionableError(`Failed launching app with package name "${packageName}", please make sure it exists`);
 		}
 	}

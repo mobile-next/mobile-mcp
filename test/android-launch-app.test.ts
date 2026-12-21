@@ -49,7 +49,9 @@ test.describe("legacy Android launchApp", () => {
 			["shell", "settings", "get", "system", "accelerometer_rotation"],
 			["shell", "monkey", "-p", "com.example.app", "-c", "android.intent.category.LAUNCHER", "1"],
 			["shell", "settings", "put", "system", "user_rotation", "1"],
+			["shell", "settings", "get", "system", "user_rotation"],
 			["shell", "settings", "put", "system", "accelerometer_rotation", "0"],
+			["shell", "settings", "get", "system", "accelerometer_rotation"],
 		]);
 	});
 
@@ -57,7 +59,7 @@ test.describe("legacy Android launchApp", () => {
 		const { robot, calls } = mockAndroid6("null", "1", "** No activities found to run, monkey aborted.\n");
 
 		await expect(robot.launchApp("com.example.missing")).rejects.toThrow(ActionableError);
-		expect(calls.slice(-2)).toEqual([
+		expect(calls.filter(call => call[2] === "delete" || call[2] === "put")).toEqual([
 			["shell", "settings", "delete", "system", "user_rotation"],
 			["shell", "settings", "put", "system", "accelerometer_rotation", "1"],
 		]);
@@ -66,8 +68,39 @@ test.describe("legacy Android launchApp", () => {
 	test("does not launch with monkey if the rotation settings cannot be read", async () => {
 		const { robot, calls } = mockAndroid6("Permission denied", "1", "Events injected: 1\n");
 
-		await expect(robot.launchApp("com.example.app")).rejects.toThrow(ActionableError);
+		await expect(robot.launchApp("com.example.app")).rejects.toThrow(/Cannot read.*user_rotation/);
 		expect(calls.map(call => call[1])).toEqual(["cmd", "settings"]);
+	});
+
+	test("still restores auto-rotate and reports both failures when the launch and first restore fail", async () => {
+		const { robot, calls } = mockAndroid6("1", "0", "** No activities found to run, monkey aborted.\n");
+		const adb = robot.silentAdb;
+		robot.silentAdb = (...args) => {
+			if (args[2] === "put" && args[4] === "user_rotation") {
+				throw new Error("adb timed out");
+			}
+			return adb(...args);
+		};
+
+		await expect(robot.launchApp("com.example.app")).rejects.toThrow(/Failed launching.*restore.*user_rotation/);
+		expect(calls).toContainEqual(["shell", "settings", "put", "system", "accelerometer_rotation", "0"]);
+	});
+
+	test("reports a failed rotation restore even if settings exits successfully", async () => {
+		const { robot } = mockAndroid6("null", "0", "Events injected: 1\n");
+		const adb = robot.silentAdb;
+		let launched = false;
+		robot.silentAdb = (...args) => {
+			if (args[1] === "monkey") {
+				launched = true;
+			}
+			if (launched && args[2] === "get") {
+				return Buffer.from(args[4] === "user_rotation" ? "0" : "1");
+			}
+			return adb(...args);
+		};
+
+		await expect(robot.launchApp("com.example.app")).rejects.toThrow(/restore.*user_rotation.*accelerometer_rotation/);
 	});
 
 	test("reports an activity that disappears between query and start even when am exits successfully", async () => {
