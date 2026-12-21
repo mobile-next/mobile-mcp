@@ -77,8 +77,20 @@ test("a planted link is replaced, not written through", () => {
 	const victim = path.join(path.dirname(path.dirname(quotaFile)), "victim.txt");
 	fs.writeFileSync(victim, "untouched");
 	fs.mkdirSync(path.dirname(quotaFile), { recursive: true });
-	fs.symlinkSync(victim, quotaFile);
-	shouldSendEvent("launch", undefined, quotaFile, MONDAY);
+	try {
+		fs.symlinkSync(victim, quotaFile);
+	} catch (error: any) {
+		if (process.platform !== "win32" || error.code !== "EPERM") {
+			throw error;
+		}
+
+		// Windows can require elevation to create a symlink. An in-place write
+		// through a hard link would also change the victim.
+		fs.linkSync(victim, quotaFile);
+	}
+
+	expect(shouldSendEvent("launch", undefined, quotaFile, MONDAY)).toBe(true);
 	expect(fs.readFileSync(victim, "utf8")).toBe("untouched");
+	expect(JSON.parse(fs.readFileSync(quotaFile, "utf8")).counts.launch).toBe(1);
 	expect(fs.lstatSync(quotaFile).isSymbolicLink()).toBe(false);
 });
