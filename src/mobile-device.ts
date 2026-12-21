@@ -118,7 +118,7 @@ export class MobileDevice implements Robot {
 
 	private mobilecli: Mobilecli;
 
-	public constructor(private deviceId: string) {
+	public constructor(private deviceId: string, public readonly platform?: "android" | "ios") {
 		this.mobilecli = new Mobilecli();
 	}
 

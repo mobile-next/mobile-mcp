@@ -364,7 +364,7 @@ export const createMcpServer = (): McpServer => {
 						agentVerifiedSimulators.add(deviceId);
 					}
 
-					return new MobileDevice(deviceId);
+					return new MobileDevice(deviceId, device.platform);
 				}
 			}
 		}
@@ -1141,7 +1141,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_set_orientation",
 		"Set Orientation",
-		"Change the screen orientation of the device",
+		"Change the screen orientation of the device. On Android this turns off system Auto-rotate, even when switching back to portrait.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			orientation: z.enum(["portrait", "landscape"]).describe("The desired orientation"),
@@ -1150,7 +1150,12 @@ export const createMcpServer = (): McpServer => {
 		async ({ device, orientation }) => {
 			const robot = getRobotFromDevice(device);
 			await robot.setOrientation(orientation);
-			return `Changed device orientation to ${orientation}`;
+			const message = `Changed device orientation to ${orientation}`;
+			if (robot instanceof AndroidRobot || (robot instanceof MobileDevice && robot.platform === "android")) {
+				return `${message}. Auto-rotate stays off. If it was on before, turn it back on in Android Quick Settings when finished.`;
+			}
+
+			return message;
 		}
 	);
 
