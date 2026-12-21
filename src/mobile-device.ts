@@ -394,44 +394,40 @@ export class MobileDevice implements Robot {
 		this.runCommandWithText(["io", "clipboard", "set"], text);
 	}
 
-	public getLogs(limit: number, filters: string[], timeoutMs: number): Promise<string> {
+	public getLogs(limit: number, filters: string[], timeoutMs: number, timeoutMode: "idle" | "total" = "idle"): Promise<string> {
 		const args = ["device", "logs", "--limit", String(limit), ...filters.flatMap(filter => ["--filter", filter]), "--device", this.deviceId];
 		const child = this.mobilecli.spawnCommand(args, true);
 
 		return new Promise((resolve, reject) => {
 			const stdout: Buffer[] = [];
 			const stderr: Buffer[] = [];
-			let silenceTimer: NodeJS.Timeout;
-
-			// kill the stream once no log entry arrived for timeoutMs, then return what was captured
-			const restartSilenceTimer = () => {
-				clearTimeout(silenceTimer);
-				silenceTimer = setTimeout(() => child.kill(), timeoutMs);
-			};
+			const timer = setTimeout(() => child.kill(), timeoutMs);
 
 			child.stdout?.on("data", (chunk: Buffer) => {
 				stdout.push(chunk);
-				restartSilenceTimer();
+				if (timeoutMode === "idle" && !child.killed) {
+					timer.refresh();
+				}
 			});
 
 			child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
 
 			child.on("error", err => {
-				clearTimeout(silenceTimer);
+				clearTimeout(timer);
 				reject(err);
 			});
 
 			child.on("close", code => {
-				clearTimeout(silenceTimer);
+				clearTimeout(timer);
 				if (code !== 0 && !child.killed) {
 					reject(new Error(`mobilecli device logs failed with code ${code}: ${Buffer.concat(stderr).toString().trim()}`));
 					return;
 				}
 
-				resolve(Buffer.concat(stdout).toString().trim());
+				const output = Buffer.concat(stdout).toString();
+				// Stopping the CLI mid-write can leave a partial JSON line in the pipe.
+				resolve((child.killed ? output.slice(0, output.lastIndexOf("\n") + 1) : output).trim());
 			});
-
-			restartSilenceTimer();
 		});
 	}
 }

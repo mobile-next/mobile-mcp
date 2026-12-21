@@ -25,7 +25,10 @@ type ToolContent = { type: "text", text: string } | { type: "image", data: strin
 const ALLOWED_LOG_EXTENSIONS = [".log", ".txt", ".jsonl"];
 const DEFAULT_DEVICE_LOG_ENTRIES = 100;
 const MAX_DEVICE_LOG_ENTRIES = 10000;
-const DEVICE_LOG_TIMEOUT_MS = 30000;
+const DEVICE_LOG_IDLE_SECONDS = 30;
+const FILTERED_LOG_CAPTURE_SECONDS = 20;
+// Node treats delays above the signed 32-bit millisecond range as 1 ms.
+const MAX_DEVICE_LOG_TIMEOUT_SECONDS = Math.floor(0x7fffffff / 1000);
 const DEVICE_LOG_FILTER_PATTERN = /^(pid|process|tag|level|subsystem|category|message)!?=.+$/;
 const ALLOWED_SCREENSHOT_EXTENSIONS = [".png", ".jpg", ".jpeg"];
 const DEFAULT_SCREENSHOT_MAX_SIZE = 1024;
@@ -1245,15 +1248,16 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_get_device_logs",
 		"Get Device Logs",
-		"Collect live device logs (logcat on Android, unified log on iOS) as one JSON object per line. Only logs emitted after the call starts are captured, so trigger the behavior you want to observe right before or during the call. Stops after `limit` entries or after 30 seconds of silence. Each line of a stack trace counts as one entry, so filter by process or tag to avoid filling the limit with noise. Start with a small limit (20-50) for a quick look. For large captures, pass `saveTo` to write logs to a file and only the entry count is returned.",
+		"Collect live device logs (logcat on Android, unified log on iOS) as one JSON object per line. Only logs emitted after the call starts are captured. Stops at `limit` or returns the entries collected so far when the timeout expires. By default, filtered calls capture up to 20 seconds total and unfiltered calls stop after 30 seconds of silence. Each line of a stack trace counts as one entry. Start with a small limit (20-50) for a quick look. For large captures, pass `saveTo` to write logs to a file and only the entry count is returned.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			limit: z.number().int().min(1).max(MAX_DEVICE_LOG_ENTRIES).default(DEFAULT_DEVICE_LOG_ENTRIES).describe("Stop after this many log entries"),
+			timeoutSeconds: z.number().int().min(1).max(MAX_DEVICE_LOG_TIMEOUT_SECONDS).optional().describe("Total seconds to capture logs, overriding the default timeout. Allow extra time in the MCP client for device setup and returning the result."),
 			filter: z.array(z.string().regex(DEVICE_LOG_FILTER_PATTERN, "Filter must be key=value or key!=value with key in: pid, process, tag, level, subsystem, category, message")).default([]).describe("Filters, ANDed together. key=value includes, key!=value excludes. Keys: pid, process, tag, level, subsystem, category, message. Example: [\"tag=ActivityManager\", \"level=Error\", \"process!=SpringBoard\"]"),
 			saveTo: z.string().optional().describe("Path to write the logs to instead of returning them. Filename must end with .log, .txt, or .jsonl"),
 		},
 		{ readOnlyHint: true, openWorldHint: true },
-		async ({ device, limit, filter, saveTo }) => {
+		async ({ device, limit, filter, timeoutSeconds, saveTo }) => {
 			if (saveTo) {
 				validateFileExtension(saveTo, ALLOWED_LOG_EXTENSIONS, "get_device_logs");
 			}
@@ -1265,9 +1269,11 @@ export const createMcpServer = (): McpServer => {
 				throw new ActionableError("Device logs are not supported in legacy robot mode");
 			}
 
-			const logs = await robot.getLogs(limit, filter, DEVICE_LOG_TIMEOUT_MS);
+			const useIdleTimeout = timeoutSeconds === undefined && filter.length === 0;
+			const seconds = timeoutSeconds ?? (useIdleTimeout ? DEVICE_LOG_IDLE_SECONDS : FILTERED_LOG_CAPTURE_SECONDS);
+			const logs = await robot.getLogs(limit, filter, seconds * 1000, useIdleTimeout ? "idle" : "total");
 			if (!destination) {
-				return logs || "No log entries received";
+				return logs || (filter.length ? "No matching log entries received" : "No log entries received");
 			}
 
 			writeOutputFile(destination, logs + "\n");

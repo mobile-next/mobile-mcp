@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { EventEmitter } from "node:events";
+import { mock } from "node:test";
 
 import { MobileDevice } from "../src/mobile-device";
 import { ActionableError, ScreenshotOptions } from "../src/robot";
@@ -423,6 +424,22 @@ test.describe("MobileDevice", () => {
 			child.stderr.emit("data", Buffer.from("no such device"));
 
 			await expect(pending).rejects.toThrow("no such device");
+		});
+
+		test("a sparse match does not extend the capture deadline", async () => {
+			const { device, child } = createMockLogStream(null);
+			mock.timers.enable({ apis: ["setTimeout"] });
+			try {
+				const pending = device.getLogs(8, ["tag=ActivityManager"], 20000, "total");
+				mock.timers.tick(18000);
+				child.stdout.emit("data", Buffer.from('{"message":"one"}\n{"mess'));
+				expect(child.killed).toBe(false);
+				mock.timers.tick(2000);
+				expect(child.killed).toBe(true);
+				expect(await pending).toBe('{"message":"one"}');
+			} finally {
+				mock.timers.reset();
+			}
 		});
 	});
 });
