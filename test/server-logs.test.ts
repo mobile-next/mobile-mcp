@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { MobileDevice } from "../src/mobile-device";
 import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
-test("log filters use a total deadline and unfiltered calls keep the idle timeout", async () => {
+test("log filters use a total deadline and unfiltered calls keep the idle timeout", async ({}, testInfo) => {
 	const device = "emulator-5554";
 	const execute = Mobilecli.prototype.executeCommand;
 	const getLogs = MobileDevice.prototype.getLogs;
@@ -28,8 +29,14 @@ test("log filters use a total deadline and unfiltered calls keep the idle timeou
 		const filter = ["tag=ActivityManager"];
 		expect((await logs({ filter })).content[0]).toMatchObject({ text: "No matching log entries received" });
 		expect((await logs({})).content[0]).toMatchObject({ text: "No log entries received" });
-		await logs({ filter, timeoutSeconds: 5 });
+		const saveTo = testInfo.outputPath("empty.jsonl");
+		const saved = await logs({ filter, timeoutSeconds: 5, saveTo });
+		expect(saved.content[0]).toMatchObject({ text: `Saved 0 log entries to: ${saveTo}` });
+		expect(readFileSync(saveTo, "utf8")).toBe("");
 		await logs({ timeoutSeconds: 2 });
+		for (const timeoutSeconds of [0, 0.5, 2147484]) {
+			expect((await logs({ filter, timeoutSeconds })).isError).toBe(true);
+		}
 		expect(calls).toEqual([
 			[8, filter, 20000, "total"],
 			[8, [], 30000, "idle"],

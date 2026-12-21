@@ -1276,7 +1276,7 @@ export const createMcpServer = (): McpServer => {
 				return logs || (filter.length ? "No matching log entries received" : "No log entries received");
 			}
 
-			writeOutputFile(destination, logs + "\n");
+			writeOutputFile(destination, logs ? logs + "\n" : "");
 			const lineCount = logs ? logs.split("\n").length : 0;
 			return `Saved ${lineCount} log entries to: ${saveTo}`;
 		}
