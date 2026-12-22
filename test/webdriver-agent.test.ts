@@ -31,6 +31,14 @@ test.describe("WebDriverAgent elements on screen", () => {
 		]);
 	});
 
+	test("lists elements that have only a value", async () => {
+		const wrapper = node("Other", null, { value: "3 items" }, [node("Other", null, { value: "3 items" })]);
+		expect(await elementsOnScreen(wrapper, node("Switch", null, { value: "1" }))).toStrictEqual([
+			{ type: "Other", label: null, name: null, value: "3 items", identifier: null, rect },
+			{ type: "Switch", label: null, name: null, value: "1", identifier: null, rect },
+		]);
+	});
+
 	test("lists a labeled Other whose children are not listed", async () => {
 		const card = node("Other", "Card", {}, [node("Other", null)]);
 		const day = node("Other", "Today", {}, [node("Other", "8:00 AM", outsideTheScreen), node("Other", "Hidden", { isVisible: "0" })]);
@@ -56,7 +64,7 @@ test.describe("WebDriverAgent elements on screen", () => {
 		"an image": [node("Image", null)],
 		"a nested child": [node("Other", null, {}, [node("Other", null)])],
 		"a labeled child outside the screen": [node("Other", "Done", outsideTheScreen)],
-		"a child that has only a value": [node("Other", null, { value: "1" })],
+		"a child outside the screen that has only a value": [node("Other", null, { value: "1", ...outsideTheScreen })],
 		"an identified child outside the screen": [node("Other", null, { rawIdentifier: "fill", ...outsideTheScreen })],
 	};
 	for (const [description, children] of Object.entries(percentageChildren)) {
@@ -65,7 +73,11 @@ test.describe("WebDriverAgent elements on screen", () => {
 		});
 	}
 
-	test("leaves out an Other that is not visible or has no label", async () => {
+	test("leaves out an unlabeled scroll bar", async () => {
+		expect(await labelsOnScreen(node("Other", null, { value: "50%" }, [node("Other", null)]))).toEqual([]);
+	});
+
+	test("leaves out an Other that is not visible or has no label or value", async () => {
 		const withoutAttributes = { type: "Other", isVisible: "1", rect };
 		expect(await labelsOnScreen(
 			node("Other", "Hidden", { isVisible: "0" }),

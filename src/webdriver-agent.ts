@@ -252,11 +252,11 @@ export class WebDriverAgent {
 		const childElements = (source.children ?? []).flatMap(child => this.filterSourceElements(child));
 
 		const acceptedTypes = ["TextField", "Button", "Switch", "Icon", "SearchField", "StaticText", "Image"];
-		const isLabeledLeaf = source.type === "Other" && !!source.label && childElements.length === 0 && !this.isScrollBar(source);
+		const isTextLeaf = source.type === "Other" && !!(source.label || source.value) && childElements.length === 0 && !this.isScrollBar(source);
 
-		if (acceptedTypes.includes(source.type) || isLabeledLeaf) {
+		if (acceptedTypes.includes(source.type) || isTextLeaf) {
 			if (source.isVisible === "1" && this.isVisible(source.rect)) {
-				if (source.label !== null || source.name !== null || source.rawIdentifier !== null) {
+				if (source.label !== null || source.name !== null || source.rawIdentifier !== null || source.value !== null) {
 					output.push({
 						type: source.type,
 						label: source.label,
