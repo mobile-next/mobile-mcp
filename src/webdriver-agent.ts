@@ -237,12 +237,24 @@ export class WebDriverAgent {
 		return rect.x >= 0 && rect.y >= 0;
 	}
 
+	// labels and percentages ("50%", "%50", "٥٠٪") are localized, so a scroll bar is recognised by its shape
+	private isScrollBar(source: SourceTreeElement): boolean {
+		if (!/[%٪]/.test(source.value ?? "") || source.children?.length !== 1) {
+			return false;
+		}
+
+		const [thumb] = source.children;
+		return thumb.type === "Other" && !thumb.label && !thumb.value && !thumb.rawIdentifier && !thumb.children?.length;
+	}
+
 	private filterSourceElements(source: SourceTreeElement): Array<ScreenElement> {
 		const output: ScreenElement[] = [];
+		const childElements = (source.children ?? []).flatMap(child => this.filterSourceElements(child));
 
 		const acceptedTypes = ["TextField", "Button", "Switch", "Icon", "SearchField", "StaticText", "Image"];
+		const isLabeledLeaf = source.type === "Other" && !!source.label && childElements.length === 0 && !this.isScrollBar(source);
 
-		if (acceptedTypes.includes(source.type)) {
+		if (acceptedTypes.includes(source.type) || isLabeledLeaf) {
 			if (source.isVisible === "1" && this.isVisible(source.rect)) {
 				if (source.label !== null || source.name !== null || source.rawIdentifier !== null) {
 					output.push({
@@ -262,12 +274,7 @@ export class WebDriverAgent {
 			}
 		}
 
-		if (source.children) {
-			for (const child of source.children) {
-				output.push(...this.filterSourceElements(child));
-			}
-		}
-
+		output.push(...childElements);
 		return output;
 	}
 
