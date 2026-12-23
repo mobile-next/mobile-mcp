@@ -1464,8 +1464,9 @@ export const createMcpServer = (): McpServer => {
 			const images: ToolContent[] = [];
 			telemetry.StepCount = steps.length;
 
-			for (let i = 0; i < steps.length; i++) {
-				const step = steps[i];
+			// A bad tool name rejects the whole batch, so check all names before any step can act.
+			const resolved = [];
+			for (const [i, step] of steps.entries()) {
 				if (step.name === "mobile_batch_commands") {
 					throw new ActionableError("mobile_batch_commands cannot be nested");
 				}
@@ -1475,6 +1476,10 @@ export const createMcpServer = (): McpServer => {
 					throw new ActionableError(`Unknown tool in step ${i + 1}: ${step.name}`);
 				}
 
+				resolved.push({ step, entry });
+			}
+
+			for (const [i, { step, entry }] of resolved.entries()) {
 				try {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
 					const output = await entry.callback(args, {});
