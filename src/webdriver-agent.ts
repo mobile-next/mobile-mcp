@@ -71,7 +71,14 @@ export class WebDriverAgent {
 	public async withinSession(fn: (url: string) => Promise<any>) {
 		const sessionId = await this.createSession();
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const result = await fn(url);
+		let result;
+		try {
+			result = await fn(url);
+		} catch (error) {
+			// A failed cleanup must not hide the original WebDriver error.
+			await this.deleteSession(sessionId).catch(() => undefined);
+			throw error;
+		}
 		await this.deleteSession(sessionId);
 		return result;
 	}
@@ -146,10 +153,20 @@ export class WebDriverAgent {
 		});
 	}
 
+	private async performActions(url: string, options: RequestInit): Promise<void> {
+		const response = await fetch(url, options);
+		if (!response.ok) {
+			const body = await response.json().catch(() => undefined);
+			const message = body?.value?.message;
+			const detail = typeof message === "string" && message ? ` ${message}` : "";
+			throw new ActionableError(`WebDriver actions request failed: ${response.status}${detail}`);
+		}
+	}
+
 	public async tap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
 			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performActions(url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -176,7 +193,7 @@ export class WebDriverAgent {
 	public async doubleTap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
 			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performActions(url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -209,7 +226,7 @@ export class WebDriverAgent {
 	public async longPress(x: number, y: number, duration: number) {
 		await this.withinSession(async sessionUrl => {
 			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performActions(url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -335,7 +352,7 @@ export class WebDriverAgent {
 			}
 
 			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performActions(url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -356,11 +373,6 @@ export class WebDriverAgent {
 					]
 				}),
 			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
 
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
@@ -396,7 +408,7 @@ export class WebDriverAgent {
 			}
 
 			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performActions(url, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -417,11 +429,6 @@ export class WebDriverAgent {
 					]
 				}),
 			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
 
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
