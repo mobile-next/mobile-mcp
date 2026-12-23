@@ -1444,6 +1444,19 @@ export const createMcpServer = (): McpServer => {
 		},
 	});
 
+	// Resolve all names before the first step runs so a typo cannot leave a partially executed batch.
+	const resolveBatchTools = (steps: { name: string }[]) => steps.map(({ name }, i) => {
+		if (name === "mobile_batch_commands") {
+			throw new ActionableError("mobile_batch_commands cannot be nested");
+		}
+
+		const entry = toolCallbacks.get(name);
+		if (!entry) {
+			throw new ActionableError(`Unknown tool in step ${i + 1}: ${name}`);
+		}
+		return entry;
+	});
+
 	tool(
 		"mobile_batch_commands",
 		"Batch Commands",
@@ -1463,23 +1476,11 @@ export const createMcpServer = (): McpServer => {
 			const results: string[] = [];
 			const images: ToolContent[] = [];
 			telemetry.StepCount = steps.length;
+			const entries = resolveBatchTools(steps);
 
-			// A bad tool name rejects the whole batch, so check all names before any step can act.
-			const resolved = [];
-			for (const [i, step] of steps.entries()) {
-				if (step.name === "mobile_batch_commands") {
-					throw new ActionableError("mobile_batch_commands cannot be nested");
-				}
-
-				const entry = toolCallbacks.get(step.name);
-				if (!entry) {
-					throw new ActionableError(`Unknown tool in step ${i + 1}: ${step.name}`);
-				}
-
-				resolved.push({ step, entry });
-			}
-
-			for (const [i, { step, entry }] of resolved.entries()) {
+			for (let i = 0; i < steps.length; i++) {
+				const step = steps[i];
+				const entry = entries[i];
 				try {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
 					const output = await entry.callback(args, {});
