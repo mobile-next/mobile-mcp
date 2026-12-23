@@ -62,9 +62,9 @@ export class WebDriverAgent {
 		return json.value.sessionId;
 	}
 
-	public async deleteSession(sessionId: string) {
+	public async deleteSession(sessionId: string, signal?: AbortSignal) {
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const response = await fetch(url, { method: "DELETE" });
+		const response = await fetch(url, { method: "DELETE", signal });
 		return response.json();
 	}
 
@@ -75,8 +75,8 @@ export class WebDriverAgent {
 		try {
 			result = await fn(url);
 		} catch (error) {
-			// A failed cleanup must not hide the original WebDriver error.
-			await this.deleteSession(sessionId).catch(() => undefined);
+			// Bound cleanup so an unresponsive agent cannot hold up the original error.
+			await this.deleteSession(sessionId, AbortSignal.timeout(2000)).catch(() => undefined);
 			throw error;
 		}
 		await this.deleteSession(sessionId);
@@ -156,8 +156,13 @@ export class WebDriverAgent {
 	private async performActions(url: string, options: RequestInit): Promise<void> {
 		const response = await fetch(url, options);
 		if (!response.ok) {
-			const body = await response.json().catch(() => undefined);
-			const message = body?.value?.message;
+			const text = await response.text().catch(() => "");
+			let message: unknown;
+			try {
+				message = JSON.parse(text)?.value?.message;
+			} catch {
+				message = text.trim();
+			}
 			const detail = typeof message === "string" && message ? ` ${message}` : "";
 			throw new ActionableError(`WebDriver actions request failed: ${response.status}${detail}`);
 		}

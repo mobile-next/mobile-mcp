@@ -5,9 +5,11 @@ import { ActionableError } from "../src/robot";
 const agent = new WebDriverAgent("localhost", 8100);
 const originalFetch = globalThis.fetch;
 const requests: string[] = [];
+let cleanupSignal: AbortSignal | null | undefined;
 
 function mockAgent(actions: () => Response, failCleanup = false) {
 	requests.length = 0;
+	cleanupSignal = undefined;
 	globalThis.fetch = async (url, init) => {
 		const path = new URL(String(url)).pathname;
 		requests.push(`${init?.method} ${path}`);
@@ -17,6 +19,7 @@ function mockAgent(actions: () => Response, failCleanup = false) {
 		if (path === "/session/test/actions") {
 			return actions();
 		}
+		cleanupSignal = init?.signal;
 		if (failCleanup) {
 			throw new Error("Session cleanup failed");
 		}
@@ -46,14 +49,21 @@ for (const [name, gesture] of Object.entries(gestures)) {
 }
 
 test("a failed cleanup does not mask the original non-JSON error", async () => {
-	mockAgent(() => new Response("Bad Gateway", { status: 502 }), true);
-	await expect(agent.tap(15, 20)).rejects.toThrow(/^WebDriver actions request failed: 502$/);
+	mockAgent(() => new Response("  Bad Gateway\n", { status: 502 }), true);
+	await expect(agent.tap(15, 20)).rejects.toThrow(/^WebDriver actions request failed: 502 Bad Gateway$/);
+	expect(cleanupSignal).toBeInstanceOf(AbortSignal);
 	expect(requests).toEqual(["POST /session", "POST /session/test/actions", "DELETE /session/test"]);
+});
+
+test("a rejection with no details still reports its HTTP status", async () => {
+	mockAgent(() => new Response(null, { status: 503 }));
+	await expect(agent.swipeFromCoordinate(15, 20, "right", 30)).rejects.toThrow(/^WebDriver actions request failed: 503$/);
 });
 
 test("a successful tap closes the session once", async () => {
 	mockAgent(() => Response.json({ value: null }));
 	await agent.tap(15, 20);
+	expect(cleanupSignal).toBeUndefined();
 	expect(requests).toEqual(["POST /session", "POST /session/test/actions", "DELETE /session/test"]);
 });
 
