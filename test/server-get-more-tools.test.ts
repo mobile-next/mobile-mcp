@@ -2,18 +2,24 @@ import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createMcpServer } from "../src/server";
 
-const listToolNamesWithTelemetry = async (isTelemetryEnabled: boolean): Promise<string[]> => {
-	const previousTelemetrySetting = process.env.MOBILEMCP_DISABLE_TELEMETRY;
+const optOutFlags = ["MOBILEMCP_DISABLE_TELEMETRY", "DO_NOT_TRACK"] as const;
+
+const listToolNames = async (disabledBy?: typeof optOutFlags[number]): Promise<string[]> => {
+	const previousSettings = [...optOutFlags, "MOBILECLI_HOME"].map(key => [key, process.env[key]] as const);
 	const previousFetch = globalThis.fetch;
 	// never reach posthog from tests
 	globalThis.fetch = async () => new Response();
-	if (isTelemetryEnabled) {
-		delete process.env.MOBILEMCP_DISABLE_TELEMETRY;
-	} else {
-		process.env.MOBILEMCP_DISABLE_TELEMETRY = "1";
-	}
 
 	try {
+		// Server startup writes the launch quota even when fetch is mocked.
+		process.env.MOBILECLI_HOME = test.info().outputPath("mobilecli");
+		for (const flag of optOutFlags) {
+			delete process.env[flag];
+		}
+		if (disabledBy) {
+			process.env[disabledBy] = "1";
+		}
+
 		const server = createMcpServer();
 		const client = new Client({ name: "get-more-tools-test", version: "1.0.0" });
 		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -28,18 +34,22 @@ const listToolNamesWithTelemetry = async (isTelemetryEnabled: boolean): Promise<
 		}
 	} finally {
 		globalThis.fetch = previousFetch;
-		if (previousTelemetrySetting === undefined) {
-			delete process.env.MOBILEMCP_DISABLE_TELEMETRY;
-		} else {
-			process.env.MOBILEMCP_DISABLE_TELEMETRY = previousTelemetrySetting;
+		for (const [key, value] of previousSettings) {
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
 		}
 	}
 };
 
 test("get_more_tools is offered when telemetry is enabled", async () => {
-	expect(await listToolNamesWithTelemetry(true)).toContain("get_more_tools");
+	expect(await listToolNames()).toContain("get_more_tools");
 });
 
-test("get_more_tools is not registered at all when telemetry is disabled", async () => {
-	expect(await listToolNamesWithTelemetry(false)).not.toContain("get_more_tools");
-});
+for (const flag of optOutFlags) {
+	test(`get_more_tools is not registered with ${flag}=1`, async () => {
+		expect(await listToolNames(flag)).not.toContain("get_more_tools");
+	});
+}
