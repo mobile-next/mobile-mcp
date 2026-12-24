@@ -1,3 +1,8 @@
+## [1.0.24](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.24) (2026-12-24)
+* Fix: `mobile_set_location` sets a latitude south of the equator ([#627](https://github.com/mobile-next/mobile-mcp/pull/627)), thanks to [@zuraiz-anjum](https://github.com/zuraiz-anjum)
+* Fix: Android raw screen dumps work when the device falls back to UiAutomator XML ([#623](https://github.com/mobile-next/mobile-mcp/pull/623)), thanks to [@YichengQiao](https://github.com/YichengQiao)
+* Docs: the `mobile_fold_device` hinge `angle` is described as working on any foldable, not only iOS ([#611](https://github.com/mobile-next/mobile-mcp/pull/611)), thanks to [@astra-sketch](https://github.com/astra-sketch)
+
 ## [1.0.23](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.23) (2026-12-17)
 * Chore: Upgrade `mobilewright` to 1.3.0, which brings mobilecli 1.0.29 ([#613](https://github.com/mobile-next/mobile-mcp/pull/613))
 * Fix: `mobile_type_keys` and `mobile_clipboard` send text that starts with a dash ([#591](https://github.com/mobile-next/mobile-mcp/pull/591)), thanks to [@opfrags](https://github.com/opfrags)
