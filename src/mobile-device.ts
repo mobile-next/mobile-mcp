@@ -1,3 +1,4 @@
+import { roundClip } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
 
@@ -243,8 +244,8 @@ export class MobileDevice implements Robot {
 		}
 
 		if (options?.clip !== undefined) {
-			const { x, y, width, height } = options.clip;
-			fullArgs.push("--clip", `${Math.round(x)},${Math.round(y)},${Math.round(width)},${Math.round(height)}`);
+			const { x, y, width, height } = roundClip(options.clip);
+			fullArgs.push("--clip", `${x},${y},${width},${height}`);
 		}
 
 		if (options?.maxSize !== undefined) {
