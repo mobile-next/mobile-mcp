@@ -24,11 +24,36 @@ interface UiAutomatorXmlNode {
 	"resource-id"?: string;
 }
 
-interface UiAutomatorXml {
-	hierarchy: {
-		node: UiAutomatorXmlNode;
-	};
+interface UiAutomatorWindow {
+	active?: string;
+	type?: string;
+	hierarchy?: { node?: UiAutomatorXmlNode };
+	window?: UiAutomatorWindow[];
 }
+
+interface UiAutomatorXml {
+	hierarchy?: { node?: UiAutomatorXmlNode };
+	displays?: { display?: { window?: UiAutomatorWindow[] }[] };
+}
+
+const getWindowRoots = (dump: UiAutomatorXml): UiAutomatorXmlNode[] => {
+	// Older versions ignore --windows and return the original hierarchy.
+	if (dump.hierarchy?.node) {
+		return [dump.hierarchy.node];
+	}
+
+	const windows = dump.displays?.display?.flatMap(display => display.window ?? []) ?? [];
+	const active = windows.filter(window => window.active === "true");
+	if (active.length !== 1 || !active[0].hierarchy?.node) {
+		return [];
+	}
+
+	// Attached windows also appear at the top level. Only follow the
+	// active window's children so each popup is listed once.
+	const popups = (active[0].window ?? []).flatMap(child =>
+		child.type === "TYPE_APPLICATION" && child.hierarchy?.node ? [child.hierarchy.node] : []);
+	return [...popups, active[0].hierarchy.node];
+};
 
 const getAdbPath = (): string => {
 	const exeName = process.platform === "win32" ? "adb.exe" : "adb";
@@ -368,10 +393,8 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async getElementsOnScreen(): Promise<ScreenElement[]> {
-		const parsedXml = await this.getUiAutomatorXml();
-		const hierarchy = parsedXml.hierarchy;
-		const elements = this.collectElements(hierarchy.node);
-		return elements;
+		const roots = this.getUiAutomatorRoots();
+		return roots.flatMap(root => this.collectElements(root));
 	}
 
 	public async terminateApp(packageName: string): Promise<void> {
@@ -485,31 +508,51 @@ export class AndroidRobot implements Robot {
 		return rotation === "0" ? "portrait" : "landscape";
 	}
 
-	private async getUiAutomatorDump(): Promise<string> {
-		for (let tries = 0; tries < 10; tries++) {
-			const dump = this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
-			// note: we're not catching other errors here. maybe we should check for <?xml
-			if (dump.includes("null root node returned by UiTestAutomationBridge")) {
-				// uncomment for debugging
-				// const screenshot = await this.getScreenshot();
-				// console.error("Failed to get UIAutomator XML. Here's a screenshot: " + screenshot.toString("base64"));
-				continue;
-			}
-
-			return dump.substring(dump.indexOf("<?xml"));
-		}
-
-		throw new ActionableError("Failed to get UIAutomator XML");
-	}
-
-	private async getUiAutomatorXml(): Promise<UiAutomatorXml> {
-		const dump = await this.getUiAutomatorDump();
+	private getUiAutomatorRoots(): UiAutomatorXmlNode[] {
 		const parser = new xml.XMLParser({
 			ignoreAttributes: false,
 			attributeNamePrefix: "",
+			isArray: name => name === "window" || name === "display",
 		});
 
-		return parser.parse(dump) as UiAutomatorXml;
+		// Non-focusable popups are missing from the active root alone. Force a
+		// terminal so older devices can also write the XML to /dev/tty.
+		let withWindows = true;
+		for (let tries = 0; tries < 10; tries++) {
+			let dump: string;
+			try {
+				dump = withWindows
+					? this.adb("shell", "-tt", "uiautomator", "dump", "--windows", "/dev/tty").toString()
+					: this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
+			} catch (error) {
+				// A larger window dump can hit the buffer limit. Do not repeat
+				// a timed-out command or try to launch a missing adb again.
+				const { code, status } = error as { code?: string; status?: number };
+				if (!withWindows || (code !== "ENOBUFS" && !status)) {
+					throw error;
+				}
+				withWindows = false;
+				continue;
+			}
+
+			if (dump.includes("null root node returned by UiTestAutomationBridge")) {
+				continue;
+			}
+
+			const start = dump.indexOf("<");
+			const roots = start < 0 ? [] : getWindowRoots(parser.parse(dump.slice(start)));
+			if (roots.length) {
+				return roots;
+			}
+
+			// Ask Android for the active root if the window dump is unavailable or ambiguous.
+			if (!withWindows) {
+				break;
+			}
+			withWindows = false;
+		}
+
+		throw new ActionableError("Failed to get UIAutomator XML");
 	}
 
 	private getScreenElementRect(node: UiAutomatorXmlNode): ScreenElementRect {
