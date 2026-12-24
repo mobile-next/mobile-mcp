@@ -87,3 +87,39 @@ test("oversized text and error messages leave the connection usable", async () =
 		await client.ping();
 	});
 });
+
+test("a tap that ran after a near-limit screenshot is reported as completed", async () => {
+	await withClient(4096, async client => {
+		const image = Buffer.concat([png], 2754);
+		mock.method(MobileDevice.prototype, "getScreenshot", async () => image);
+		const tap = mock.method(MobileDevice.prototype, "tap", async () => undefined);
+		const click = { name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } };
+		const result = await client.callTool({
+			name: "mobile_batch_commands", arguments: { device: "test", steps: [shot, click, click] },
+		});
+		expect(tap.mock.callCount()).toBe(2);
+		expect(result.content).toEqual([
+			{ type: "text", text: expect.stringContaining("Step 2 completed") },
+			{ type: "image", mimeType: "image/png", data: image.toString("base64") },
+		]);
+	});
+});
+
+test("repeated omissions keep the image, distinguish failures and run later steps", async () => {
+	await withClient(4096, async client => {
+		const image = Buffer.concat([png], 2754);
+		mock.method(MobileDevice.prototype, "getScreenshot", async () => image);
+		const tap = mock.method(MobileDevice.prototype, "tap", async () => { throw new Error("Tap rejected"); });
+		const click = { name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } };
+		const steps = [shot, ...Array(8).fill(size), click, click];
+		const result = await client.callTool({
+			name: "mobile_batch_commands", arguments: { device: "test", steps, stopOnError: false },
+		});
+		expect(tap.mock.callCount()).toBe(2);
+		expect(Buffer.byteLength(JSON.stringify(result.content))).toBeLessThanOrEqual(4096);
+		expect(result.content).toEqual([
+			{ type: "text", text: expect.stringMatching(/7 completed.*2 failed/) },
+			{ type: "image", mimeType: "image/png", data: image.toString("base64") },
+		]);
+	});
+});

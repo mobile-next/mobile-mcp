@@ -1476,8 +1476,21 @@ export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer 
 			const shouldStopOnError = stopOnError ?? true;
 			const results: string[] = [];
 			const images: ToolContent[] = [];
-			// Reserve space for a short error or a skipped listing even if the last image just fits.
+			// The reserve covers one step notice, a count of further omissions and the final listing notice.
 			const noticeBytes = 256;
+			let reportedOmission = false;
+			let omittedSuccesses = 0;
+			let omittedFailures = 0;
+			const omit = (step: number, failed: boolean) => {
+				if (!reportedOmission) {
+					results.push(`Step ${step} ${failed ? "failed" : "completed"}. Output omitted due to the stdio limit.`);
+					reportedOmission = true;
+				} else if (failed) {
+					omittedFailures++;
+				} else {
+					omittedSuccesses++;
+				}
+			};
 			let remainingBytes = maxContentBytes - blockBytes({ type: "text", text: "" }) - noticeBytes;
 			const tryReserve = (line: string, addedImages: ToolContent[] = []) => {
 				if (maxContentBytes === Infinity) {
@@ -1512,15 +1525,22 @@ export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer 
 					const output = await entry.callback(args, {});
 					results.push(`Step ${i + 1} (${step.name}): ${textOf(output)}`);
 					const stepImages = imagesOf(output);
-					if (!tryReserve(results[i], stepImages)) {
-						throw new ActionableError(stepImages.length ? SCREENSHOT_TOO_LARGE : "Step ran but its output is too large for this stdio response");
+					if (tryReserve(results[results.length - 1], stepImages)) {
+						images.push(...stepImages);
+					} else {
+						results.pop();
+						if (stepImages.length) {
+							throw new ActionableError(SCREENSHOT_TOO_LARGE);
+						}
+						// The action already succeeded. Omitting its output must not stop the batch.
+						omit(i + 1, false);
 					}
-					images.push(...stepImages);
 				} catch (error: any) {
-					results[i] = `Step ${i + 1} (${step.name}) failed: ${error.message}`;
-					if (!tryReserve(results[i])) {
-						results[i] = `Step ${i + 1} failed. Batch output limit reached.`;
-						remainingBytes -= Buffer.byteLength(JSON.stringify(results[i]));
+					const failure = `Step ${i + 1} (${step.name}) failed: ${error.message}`;
+					if (tryReserve(failure)) {
+						results.push(failure);
+					} else {
+						omit(i + 1, true);
 					}
 					if (shouldStopOnError) {
 						break;
@@ -1538,6 +1558,10 @@ export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer 
 				if (!tryReserve(results[results.length - 1])) {
 					results[results.length - 1] = "Element listing too large for this stdio response. Request it separately.";
 				}
+			}
+
+			if (omittedSuccesses || omittedFailures) {
+				results.push(`Further output omitted: ${omittedSuccesses} completed, ${omittedFailures} failed.`);
 			}
 
 			const text = results.join("\n");
