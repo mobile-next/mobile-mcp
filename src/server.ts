@@ -123,7 +123,7 @@ const textOf = (response: string | ToolContent[]): string => {
 	return response.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
 };
 
-const imagesOf = (response: string | ToolContent[]): ToolContent[] => {
+const imagesOf = (response: string | ToolContent[]) => {
 	if (typeof response === "string") {
 		return [];
 	}
@@ -151,7 +151,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (): McpServer => {
+export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpServer => {
 
 	const server = new McpServer({
 		name: getServerName(),
@@ -180,7 +180,7 @@ export const createMcpServer = (): McpServer => {
 	}
 
 	// a callback returns plain text, or content blocks when it has more than text to give back (e.g. an image)
-	type ToolCallback = (args: any, telemetry: Record<string, string | number>) => Promise<string | ToolContent[]>;
+	type ToolCallback = (args: any, telemetry: Record<string, string | number>, remainingImageChars?: number) => Promise<string | ToolContent[]>;
 
 	// ponytail: batch calls tool callbacks directly, bypassing mcp transport
 	const toolCallbacks = new Map<string, { callback: ToolCallback; paramsSchema: ZodSchemaShape }>();
@@ -1078,7 +1078,7 @@ export const createMcpServer = (): McpServer => {
 			}).optional().describe("Only capture this region of the screen, in screen coordinates (the ones used for tapping). Applied before maxSize/scale. Use it to look at one part of the screen in more detail or at a lower cost."),
 		},
 		{ readOnlyHint: true, openWorldHint: true },
-		async ({ device, maxSize, scale, clip }, telemetry) => {
+		async ({ device, maxSize, scale, clip }, telemetry, remainingImageChars = maxInlineImageChars) => {
 			const robot = getRobotFromDevice(device);
 			if (clip !== undefined && !(robot instanceof MobileDevice)) {
 				throw new ActionableError("Clipping a screenshot is not supported in legacy robot mode");
@@ -1100,6 +1100,9 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			const screenshot = await robot.getScreenshot(options);
+			if (4 * Math.ceil(screenshot.length / 3) > remainingImageChars) {
+				throw new ActionableError("Screenshot too large for this stdio response. Use mobile_save_screenshot with a .png path instead");
+			}
 
 			const isJpeg = screenshot.length > 2 && screenshot[0] === 0xff && screenshot[1] === 0xd8;
 			let mimeType = "image/jpeg";
@@ -1462,6 +1465,7 @@ export const createMcpServer = (): McpServer => {
 			const shouldStopOnError = stopOnError ?? true;
 			const results: string[] = [];
 			const images: ToolContent[] = [];
+			let remainingImageChars = maxInlineImageChars;
 			telemetry.StepCount = steps.length;
 
 			for (let i = 0; i < steps.length; i++) {
@@ -1477,9 +1481,12 @@ export const createMcpServer = (): McpServer => {
 
 				try {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
-					const output = await entry.callback(args, {});
+					const output = await entry.callback(args, {}, remainingImageChars);
 					results.push(`Step ${i + 1} (${step.name}): ${textOf(output)}`);
-					images.push(...imagesOf(output));
+					for (const image of imagesOf(output)) {
+						remainingImageChars -= image.data.length;
+						images.push(image);
+					}
 				} catch (error: any) {
 					results.push(`Step ${i + 1} (${step.name}) failed: ${error.message}`);
 					if (shouldStopOnError) {
