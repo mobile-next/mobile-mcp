@@ -1,6 +1,6 @@
-import { roundClip } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { ActionableError, Button, FoldPosture, ForegroundApp, GesturePoint, InstalledApp, LaunchAppOptions, Orientation, Robot, ScreenElement, ScreenSize, ScreenshotOptions, SwipeDirection } from "./robot";
+import { roundClip } from "./coordinate-mapping";
 
 import { XMLParser } from "fast-xml-parser";
 
