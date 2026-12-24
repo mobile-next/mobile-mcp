@@ -180,36 +180,23 @@ export class MobileDevice implements Robot {
 	}
 
 	public async swipe(direction: SwipeDirection): Promise<void> {
-		const screenSize = await this.getScreenSize();
-		const centerX = Math.floor(screenSize.width / 2);
-		const centerY = Math.floor(screenSize.height / 2);
-		const distance = 400; // Default distance in pixels
-
-		let startX = centerX;
-		let startY = centerY;
-		let endX = centerX;
-		let endY = centerY;
-
-		switch (direction) {
-			case "up":
-				startY = centerY + distance / 2;
-				endY = centerY - distance / 2;
-				break;
-			case "down":
-				startY = centerY - distance / 2;
-				endY = centerY + distance / 2;
-				break;
-			case "left":
-				startX = centerX + distance / 2;
-				endX = centerX - distance / 2;
-				break;
-			case "right":
-				startX = centerX - distance / 2;
-				endX = centerX + distance / 2;
-				break;
+		const { width, height } = await this.getScreenSize();
+		const horizontal = direction === "left" || direction === "right";
+		const span = horizontal ? width : height;
+		const cross = horizontal ? height : width;
+		if (!(span >= 2 && cross >= 1)) {
+			throw new ActionableError("Cannot determine a usable screen size for a centered swipe");
 		}
 
-		this.runCommand(["io", "swipe", `${startX},${startY},${endX},${endY}`]);
+		// Keep the 400-pixel swipe where it fits. On smaller screens use the
+		// same 20% and 80% positions as the legacy Android robot.
+		const center = Math.floor(span / 2);
+		const low = span > 400 ? center - 200 : Math.floor(span * 0.2);
+		const high = span > 400 ? center + 200 : Math.floor(span * 0.8);
+		const [start, end] = direction === "left" || direction === "up" ? [high, low] : [low, high];
+		const middle = Math.floor(cross / 2);
+		const coordinates = horizontal ? [start, middle, end, middle] : [middle, start, middle, end];
+		this.runCommand(["io", "swipe", coordinates.join(",")]);
 	}
 
 	public async swipeFromCoordinate(x: number, y: number, direction: SwipeDirection, distance?: number): Promise<void> {

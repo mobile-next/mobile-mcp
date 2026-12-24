@@ -52,6 +52,30 @@ test.describe("MobileDevice", () => {
 		});
 	});
 
+	test.describe("centered swipes", () => {
+		for (const [width, height, direction, coordinates] of [
+			[393, 852, "right", "78,426,314,426"],
+			[393, 852, "left", "314,426,78,426"],
+			[852, 393, "up", "426,314,426,78"],
+			[852, 393, "down", "426,78,426,314"],
+			[400, 852, "right", "80,426,320,426"],
+			[401, 852, "right", "0,426,400,426"],
+			[393, 852, "up", "196,626,196,226"],
+		] as const) {
+			test(`swipes ${direction} within a ${width}x${height} screen`, async () => {
+				const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: { screenSize: { width, height } } } }));
+				await device.swipe(direction);
+				expect(calls[1]).toEqual(["io", "swipe", coordinates, "--device", "test-device"]);
+			});
+		}
+
+		test("does not send a swipe when the screen size is unavailable", async () => {
+			const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: {} } }));
+			await expect(device.swipe("right")).rejects.toThrow(ActionableError);
+			expect(calls).toEqual([["device", "info", "--device", "test-device"]]);
+		});
+	});
+
 	test.describe("coordinate rounding", () => {
 
 		test("tap should round fractional coordinates before calling mobilecli", async () => {
