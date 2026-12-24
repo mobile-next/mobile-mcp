@@ -408,7 +408,8 @@ export class MobileDevice implements Robot {
 	}
 
 	public async setLocation(latitude: number, longitude: number): Promise<void> {
-		this.runCommand(["device", "location", "set", `${latitude},${longitude}`]);
+		// a latitude south of the equator starts with "-", so it goes after "--" like user text
+		this.runCommandWithText(["device", "location", "set"], `${latitude},${longitude}`);
 	}
 
 	public async clearLocation(): Promise<void> {

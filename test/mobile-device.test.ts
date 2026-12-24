@@ -351,7 +351,14 @@ test.describe("MobileDevice", () => {
 			const { device, calls } = createMockMobileDevice("");
 			await device.setLocation(37.7749, -122.4194);
 
-			expect(calls[0]).toEqual(["device", "location", "set", "37.7749,-122.4194", "--device", "test-device"]);
+			expect(calls[0]).toEqual(["device", "location", "set", "--device", "test-device", "--", "37.7749,-122.4194"]);
+		});
+
+		test("setLocation should not let a negative latitude be parsed as a flag", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.setLocation(-33.8688, 151.2093);
+
+			expect(calls[0]).toEqual(["device", "location", "set", "--device", "test-device", "--", "-33.8688,151.2093"]);
 		});
 
 		test("clearLocation should call mobilecli device location clear", async () => {
