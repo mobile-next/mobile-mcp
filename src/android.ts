@@ -36,7 +36,28 @@ interface UiAutomatorXml {
 	displays?: { display?: { window?: UiAutomatorWindow[] }[] };
 }
 
-const getWindowRoots = (dump: UiAutomatorXml): UiAutomatorXmlNode[] => {
+const parseWindowRoots = (output: string): UiAutomatorXmlNode[] => {
+	const declaration = output.indexOf("<?xml");
+	const start = declaration >= 0 ? declaration : output.indexOf("<");
+	if (start < 0) {
+		return [];
+	}
+
+	const parser = new xml.XMLParser({
+		ignoreAttributes: false,
+		attributeNamePrefix: "",
+		isArray: name => name === "window" || name === "display",
+	});
+
+	// Strip the status line after the closing tag and reject incomplete trees.
+	let dump: UiAutomatorXml;
+	try {
+		dump = parser.parse(output.slice(start, output.lastIndexOf(">") + 1), true);
+	} catch {
+		// Parser errors can include text from the screen.
+		return [];
+	}
+
 	// Older versions ignore --windows and return the original hierarchy.
 	if (dump.hierarchy?.node) {
 		return [dump.hierarchy.node];
@@ -509,16 +530,11 @@ export class AndroidRobot implements Robot {
 	}
 
 	private getUiAutomatorRoots(): UiAutomatorXmlNode[] {
-		const parser = new xml.XMLParser({
-			ignoreAttributes: false,
-			attributeNamePrefix: "",
-			isArray: name => name === "window" || name === "display",
-		});
-
 		// Non-focusable popups are missing from the active root alone. Force a
 		// terminal so older devices can also write the XML to /dev/tty.
 		let withWindows = true;
-		for (let tries = 0; tries < 10; tries++) {
+		let nullRoots = 0;
+		while (nullRoots < 10) {
 			let dump: string;
 			try {
 				dump = withWindows
@@ -535,12 +551,14 @@ export class AndroidRobot implements Robot {
 				continue;
 			}
 
-			if (dump.includes("null root node returned by UiTestAutomationBridge")) {
+			// Retry a diagnostic, not a label quoting it inside the XML. Switching
+			// commands must not consume the last retry.
+			if (!dump.includes("<") && dump.includes("null root node returned by UiTestAutomationBridge")) {
+				nullRoots++;
 				continue;
 			}
 
-			const start = dump.indexOf("<");
-			const roots = start < 0 ? [] : getWindowRoots(parser.parse(dump.slice(start)));
+			const roots = parseWindowRoots(dump);
 			if (roots.length) {
 				return roots;
 			}

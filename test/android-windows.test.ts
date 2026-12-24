@@ -2,9 +2,10 @@ import { expect, test } from "@playwright/test";
 import { AndroidRobot } from "../src/android";
 
 const node = (text: string) => `<hierarchy><node text="${text}" bounds="[162,516][522,660]" /></hierarchy>`;
+const rootError = "ERROR: null root node returned by UiTestAutomationBridge.";
 const popup = `<window id="7" type="TYPE_APPLICATION" active="false">${node("Continue")}</window>`;
 const page = (children: string, active = true) => `<window id="3" type="TYPE_APPLICATION" active="${active}">${children}${node("Background")}</window>`;
-const display = (windows: string) => `<displays><display id="0">${windows}</display></displays>`;
+const display = (windows: string) => `<?xml version="1.0"?><displays><display id="0">${windows}</display></displays>UI hierchary dumped to: /dev/tty\r\n`;
 
 const robotWithDumps = (...dumps: (string | Error)[]) => {
 	const robot = new AndroidRobot("test");
@@ -18,7 +19,7 @@ const robotWithDumps = (...dumps: (string | Error)[]) => {
 		if (dump instanceof Error) {
 			throw dump;
 		}
-		return Buffer.from(`<?xml version="1.0"?>${dump}UI hierchary dumped to: /dev/tty\r\n`);
+		return Buffer.from(dump);
 	};
 	return { robot, calls };
 };
@@ -69,7 +70,43 @@ test("a timed-out adb command is not repeated", async () => {
 });
 
 test("retries a transient null root before reading the window hierarchy", async () => {
-	const { robot, calls } = robotWithDumps("ERROR: null root node returned by UiTestAutomationBridge.", display(page(popup)));
+	const { robot, calls } = robotWithDumps(rootError, display(page(popup)));
 	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Continue", "Background"]);
 	expect(calls[1]).toEqual(calls[0]);
+});
+
+test("screen text that quotes a UiAutomator error is still a valid result", async () => {
+	const { robot, calls } = robotWithDumps(display(page(popup.replace("Continue", rootError))));
+	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual([rootError, "Background"]);
+	expect(calls).toHaveLength(1);
+});
+
+test("does not return a partial list when the window dump is cut short", async () => {
+	const truncated = display(page(popup)).replace("</display></displays>", "");
+	const { robot, calls } = robotWithDumps(truncated, node("Current app"));
+	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Current app"]);
+	expect(calls).toHaveLength(2);
+});
+
+test("malformed dumps never include screen text in the error", async () => {
+	const broken = '<hierarchy><node text="private screen text';
+	const { robot, calls } = robotWithDumps(broken, broken);
+	await expect(robot.getElementsOnScreen()).rejects.toThrow(/^Failed to get UIAutomator XML$/);
+	expect(calls).toHaveLength(2);
+});
+
+test("the active root fallback is still available after nine null roots", async () => {
+	const overflow = Object.assign(new Error("buffer full"), { code: "ENOBUFS" });
+	for (const lastDump of [overflow, display("")]) {
+		const { robot, calls } = robotWithDumps(...Array(9).fill(rootError), lastDump, node("Current app"));
+		expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Current app"]);
+		expect(calls).toHaveLength(11);
+		expect(calls[10]).toEqual(["exec-out", "uiautomator", "dump", "/dev/tty"]);
+	}
+});
+
+test("persistent null roots still stop after ten attempts", async () => {
+	const { robot, calls } = robotWithDumps(...Array(10).fill(rootError));
+	await expect(robot.getElementsOnScreen()).rejects.toThrow("Failed to get UIAutomator XML");
+	expect(calls).toHaveLength(10);
 });
