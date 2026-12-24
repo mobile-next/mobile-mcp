@@ -541,10 +541,8 @@ export class AndroidRobot implements Robot {
 					? this.adb("shell", "-tt", "uiautomator", "dump", "--windows", "/dev/tty").toString()
 					: this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
 			} catch (error) {
-				// A larger window dump can hit the buffer limit. Do not repeat
-				// a timed-out command or try to launch a missing adb again.
-				const { code, status } = error as { code?: string; status?: number };
-				if (!withWindows || (code !== "ENOBUFS" && !status)) {
+				// Only a buffer overflow is recoverable by requesting less data.
+				if (!withWindows || (error as NodeJS.ErrnoException).code !== "ENOBUFS") {
 					throw error;
 				}
 				withWindows = false;

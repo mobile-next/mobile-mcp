@@ -62,6 +62,13 @@ test("a large window dump can still fall back to the smaller active hierarchy", 
 	expect(calls).toHaveLength(2);
 });
 
+test("a failed window command must not be masked by a successful active-root dump", async () => {
+	const killed = Object.assign(new Error("UiAutomator killed"), { status: 137 });
+	const { robot, calls } = robotWithDumps(killed, node("Background"));
+	await expect(robot.getElementsOnScreen()).rejects.toBe(killed);
+	expect(calls).toHaveLength(1);
+});
+
 test("a timed-out adb command is not repeated", async () => {
 	const timeout = Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
 	const { robot, calls } = robotWithDumps(timeout);
