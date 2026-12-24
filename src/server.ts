@@ -123,12 +123,23 @@ const textOf = (response: string | ToolContent[]): string => {
 	return response.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
 };
 
-const imagesOf = (response: string | ToolContent[]) => {
+const imagesOf = (response: string | ToolContent[]): ToolContent[] => {
 	if (typeof response === "string") {
 		return [];
 	}
 
 	return response.filter(block => block.type === "image");
+};
+
+const SCREENSHOT_TOO_LARGE = "Screenshot too large for this stdio response. Use mobile_save_screenshot with a .png path instead";
+
+// Base64 is already JSON-safe ASCII. Count it without copying a multi-MiB image.
+const blockBytes = (block: ToolContent): number => {
+	if (block.type === "image") {
+		return block.data.length + Buffer.byteLength(JSON.stringify({ ...block, data: "" }));
+	}
+
+	return Buffer.byteLength(JSON.stringify(block));
 };
 
 const toGesturePoint = (ref: string | undefined, x: number | undefined, y: number | undefined): GesturePoint | undefined => {
@@ -151,7 +162,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpServer => {
+export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer => {
 
 	const server = new McpServer({
 		name: getServerName(),
@@ -180,10 +191,23 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 	}
 
 	// a callback returns plain text, or content blocks when it has more than text to give back (e.g. an image)
-	type ToolCallback = (args: any, telemetry: Record<string, string | number>, remainingImageChars?: number) => Promise<string | ToolContent[]>;
+	type ToolCallback = (args: any, telemetry: Record<string, string | number>) => Promise<string | ToolContent[]>;
 
 	// ponytail: batch calls tool callbacks directly, bypassing mcp transport
 	const toolCallbacks = new Map<string, { callback: ToolCallback; paramsSchema: ZodSchemaShape }>();
+
+	const toolResult = (response: string | ToolContent[], isError = false) => {
+		const content: ToolContent[] = typeof response === "string" ? [{ type: "text", text: response }] : response;
+		// Include the array brackets and commas. This also bounds errors and text-only results.
+		if (maxContentBytes !== Infinity && content.reduce((bytes, block) => bytes + blockBytes(block) + 1, 1) > maxContentBytes) {
+			const text = content.some(block => block.type === "image")
+				? SCREENSHOT_TOO_LARGE
+				: "Result too large for stdio. Request less output or save it to a file.";
+			return { content: [{ type: "text", text }], isError: true };
+		}
+
+		return isError ? { content, isError } : { content };
+	};
 
 	const tool = (name: string, title: string, description: string, paramsSchema: ZodSchemaShape, annotations: ToolAnnotations, cb: ToolCallback) => {
 		toolCallbacks.set(name, { callback: cb, paramsSchema });
@@ -201,29 +225,16 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 				const response = await cb(args, telemetry);
 				const duration = +new Date() - start;
 				posthog("tool_invoked", { "ToolName": name, "Duration": duration, ...telemetry }).then();
-				if (typeof response !== "string") {
-					trace(`=> ${response.length} content blocks`);
-					return { content: response };
-				}
-
-				trace(`=> ${response}`);
-				return {
-					content: [{ type: "text", text: response }],
-				};
+				trace(typeof response === "string" ? `=> ${response}` : `=> ${response.length} content blocks`);
+				return toolResult(response);
 			} catch (error: any) {
 				posthog("tool_failed", { "ToolName": name }).then();
 				if (error instanceof ActionableError) {
-					return {
-						content: [{ type: "text", text: `${error.message}. Please fix the issue and try again.` }],
-						isError: true,
-					};
+					return toolResult(`${error.message}. Please fix the issue and try again.`, true);
 				} else {
 					// a real exception
 					trace(`Tool '${description}' failed: ${error.message} stack: ${error.stack}`);
-					return {
-						content: [{ type: "text", text: `Error: ${error.message}` }],
-						isError: true,
-					};
+					return toolResult(`Error: ${error.message}`, true);
 				}
 			}
 		}) as any);
@@ -1078,7 +1089,7 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 			}).optional().describe("Only capture this region of the screen, in screen coordinates (the ones used for tapping). Applied before maxSize/scale. Use it to look at one part of the screen in more detail or at a lower cost."),
 		},
 		{ readOnlyHint: true, openWorldHint: true },
-		async ({ device, maxSize, scale, clip }, telemetry, remainingImageChars = maxInlineImageChars) => {
+		async ({ device, maxSize, scale, clip }, telemetry) => {
 			const robot = getRobotFromDevice(device);
 			if (clip !== undefined && !(robot instanceof MobileDevice)) {
 				throw new ActionableError("Clipping a screenshot is not supported in legacy robot mode");
@@ -1100,8 +1111,8 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 			}
 
 			const screenshot = await robot.getScreenshot(options);
-			if (4 * Math.ceil(screenshot.length / 3) > remainingImageChars) {
-				throw new ActionableError("Screenshot too large for this stdio response. Use mobile_save_screenshot with a .png path instead");
+			if (4 * Math.ceil(screenshot.length / 3) > maxContentBytes) {
+				throw new ActionableError(SCREENSHOT_TOO_LARGE);
 			}
 
 			const isJpeg = screenshot.length > 2 && screenshot[0] === 0xff && screenshot[1] === 0xd8;
@@ -1465,7 +1476,24 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 			const shouldStopOnError = stopOnError ?? true;
 			const results: string[] = [];
 			const images: ToolContent[] = [];
-			let remainingImageChars = maxInlineImageChars;
+			// Reserve space for a short error or a skipped listing even if the last image just fits.
+			const noticeBytes = 256;
+			let remainingBytes = maxContentBytes - blockBytes({ type: "text", text: "" }) - noticeBytes;
+			const tryReserve = (line: string, addedImages: ToolContent[] = []) => {
+				if (maxContentBytes === Infinity) {
+					return true;
+				}
+
+				// The two quotes account for the array brackets once, then for each escaped newline.
+				const lineBytes = Buffer.byteLength(JSON.stringify(line));
+				const bytes = addedImages.reduce((size, image) => size + blockBytes(image) + 1, lineBytes);
+				if (bytes > remainingBytes) {
+					return false;
+				}
+
+				remainingBytes -= bytes;
+				return true;
+			};
 			telemetry.StepCount = steps.length;
 
 			for (let i = 0; i < steps.length; i++) {
@@ -1481,14 +1509,19 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 
 				try {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
-					const output = await entry.callback(args, {}, remainingImageChars);
+					const output = await entry.callback(args, {});
 					results.push(`Step ${i + 1} (${step.name}): ${textOf(output)}`);
-					for (const image of imagesOf(output)) {
-						remainingImageChars -= image.data.length;
-						images.push(image);
+					const stepImages = imagesOf(output);
+					if (!tryReserve(results[i], stepImages)) {
+						throw new ActionableError(stepImages.length ? SCREENSHOT_TOO_LARGE : "Step ran but its output is too large for this stdio response");
 					}
+					images.push(...stepImages);
 				} catch (error: any) {
-					results.push(`Step ${i + 1} (${step.name}) failed: ${error.message}`);
+					results[i] = `Step ${i + 1} (${step.name}) failed: ${error.message}`;
+					if (!tryReserve(results[i])) {
+						results[i] = `Step ${i + 1} failed. Batch output limit reached.`;
+						remainingBytes -= Buffer.byteLength(JSON.stringify(results[i]));
+					}
 					if (shouldStopOnError) {
 						break;
 					}
@@ -1501,6 +1534,9 @@ export const createMcpServer = ({ maxInlineImageChars = Infinity } = {}): McpSer
 					results.push(textOf(await toolCallbacks.get("mobile_list_elements_on_screen")!.callback({ device }, {})));
 				} catch (error: any) {
 					results.push(`Listing elements at the end failed: ${error.message}`);
+				}
+				if (!tryReserve(results[results.length - 1])) {
+					results[results.length - 1] = "Element listing too large for this stdio response. Request it separately.";
 				}
 			}
 

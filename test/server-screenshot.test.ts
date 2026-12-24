@@ -5,15 +5,20 @@ import { Mobilecli } from "../src/mobilecli";
 import { MobileDevice } from "../src/mobile-device";
 import { createMcpServer } from "../src/server";
 
-const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=";
+// Pad the 1x1 PNG so one base64 image fits in 4 KiB but two do not.
+const png = Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=", "base64"), Buffer.alloc(1536)]);
 
-const withClient = async (maxInlineImageChars: number, run: (client: Client) => Promise<void>) => {
-	const server = createMcpServer({ maxInlineImageChars });
+const shot = { name: "mobile_take_screenshot", arguments: {} };
+const size = { name: "mobile_get_screen_size", arguments: {} };
+const list = { name: "mobile_list_elements_on_screen", arguments: {} };
+
+const withClient = async (maxContentBytes: number, run: (client: Client) => Promise<void>) => {
+	const server = createMcpServer({ maxContentBytes });
 	const client = new Client({ name: "screenshot-test", version: "1" });
 	const [ct, st] = InMemoryTransport.createLinkedPair();
 	mock.method(Mobilecli.prototype, "getVersion", () => "1.0.29");
 	mock.method(Mobilecli.prototype, "getDevices", () => ({ status: "ok", data: { devices: [{ id: "test", platform: "android" }] } }));
-	mock.method(MobileDevice.prototype, "getScreenshot", async () => Buffer.from(png, "base64"));
+	mock.method(MobileDevice.prototype, "getScreenshot", async () => png);
 	mock.method(MobileDevice.prototype, "getScreenSize", async () => ({ width: 1, height: 1, scale: 1 }));
 	try {
 		await server.connect(st);
@@ -27,7 +32,7 @@ const withClient = async (maxInlineImageChars: number, run: (client: Client) => 
 };
 
 test("an oversized inline screenshot suggests saving the file and leaves the connection usable", async () => {
-	await withClient(png.length - 1, async client => {
+	await withClient(512, async client => {
 		const result = await client.callTool({ name: "mobile_take_screenshot", arguments: { device: "test" } });
 		expect(result.isError).toBe(true);
 		expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("mobile_save_screenshot") }]);
@@ -36,14 +41,49 @@ test("an oversized inline screenshot suggests saving the file and leaves the con
 });
 
 test("a batch counts base64 images together and keeps the first screenshot when the next one cannot fit", async () => {
-	await withClient(png.length, async client => {
-		const step = { name: "mobile_take_screenshot", arguments: {} };
+	await withClient(4096, async client => {
 		const result = await client.callTool({
-			name: "mobile_batch_commands", arguments: { device: "test", steps: [step, step] },
+			name: "mobile_batch_commands", arguments: { device: "test", steps: [shot, shot, size], stopOnError: false },
 		});
 		expect(result.content).toEqual([
-			{ type: "text", text: expect.stringContaining("Step 2 (mobile_take_screenshot) failed") },
-			{ type: "image", mimeType: "image/png", data: png },
+			{ type: "text", text: expect.stringMatching(/Step 2 .*failed: Screenshot too large.*\nStep 3 .*Screen size/) },
+			{ type: "image", mimeType: "image/png", data: png.toString("base64") },
 		]);
+	});
+});
+
+test("a batch measures escaped UTF-8 text before adding an image or a final listing", async () => {
+	await withClient(4096, async client => {
+		mock.method(MobileDevice.prototype, "getElementsOnScreen", async () => [{
+			type: "TextView", text: '界"\n'.repeat(157), rect: { x: 0, y: 0, width: 1, height: 1 },
+		}]);
+		const batch = async (steps: typeof shot[], listElementsAtEnd = false) => {
+			const result = await client.callTool({
+				name: "mobile_batch_commands", arguments: { device: "test", steps, listElementsAtEnd },
+			});
+			expect(Buffer.byteLength(JSON.stringify(result.content))).toBeLessThanOrEqual(4096);
+			return result.content;
+		};
+
+		expect(await batch([list, shot, size])).toEqual([
+			{ type: "text", text: expect.stringMatching(/TextView.*\nStep 2 .*failed.*$/) },
+		]);
+		expect(await batch([shot], true)).toEqual([
+			{ type: "text", text: expect.stringContaining("Element listing too large") },
+			{ type: "image", mimeType: "image/png", data: png.toString("base64") },
+		]);
+	});
+});
+
+test("oversized text and error messages leave the connection usable", async () => {
+	await withClient(512, async client => {
+		mock.method(MobileDevice.prototype, "getRawUIHierarchy", async () => "界".repeat(200));
+		mock.method(MobileDevice.prototype, "getElementsOnScreen", async () => { throw new Error('"'.repeat(512)); });
+		for (const format of ["raw", "text"]) {
+			const result = await client.callTool({ name: list.name, arguments: { device: "test", format } });
+			expect(result.isError).toBe(true);
+			expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("too large for stdio") }]);
+		}
+		await client.ping();
 	});
 });

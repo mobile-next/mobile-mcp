@@ -96,9 +96,9 @@ const startStdioServer = async () => {
 		// lazily on the first message, so a failing createMcpServer() surfaces
 		// through onerror rather than the catch below.
 		// The SDK's stdio client closes the connection above 10 MiB. Leave
-		// room for the JSON envelope and text alongside the base64 images.
-		const maxInlineImageChars = 10 * 1024 * 1024 - 64 * 1024;
-		serveStdio(() => createMcpServer({ maxInlineImageChars }), { onerror: logMcpError });
+		// room for the JSON-RPC envelope outside the tool content.
+		const maxContentBytes = 10 * 1024 * 1024 - 64 * 1024;
+		serveStdio(() => createMcpServer({ maxContentBytes }), { onerror: logMcpError });
 
 		// Exit cleanly on termination signals so node flushes pending work
 		// (including NODE_V8_COVERAGE output). Node's default SIGINT/SIGTERM
