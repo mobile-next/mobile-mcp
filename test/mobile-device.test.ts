@@ -61,6 +61,8 @@ test.describe("MobileDevice", () => {
 			[400, 852, "right", "80,426,320,426"],
 			[401, 852, "right", "0,426,400,426"],
 			[393, 852, "up", "196,626,196,226"],
+			[2, 1, "right", "0,0,1,0"],
+			[1, 2, "up", "0,1,0,0"],
 		] as const) {
 			test(`swipes ${direction} within a ${width}x${height} screen`, async () => {
 				const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: { screenSize: { width, height } } } }));
@@ -69,11 +71,19 @@ test.describe("MobileDevice", () => {
 			});
 		}
 
-		test("does not send a swipe when the screen size is unavailable", async () => {
-			const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: {} } }));
-			await expect(device.swipe("right")).rejects.toThrow(ActionableError);
-			expect(calls).toEqual([["device", "info", "--device", "test-device"]]);
-		});
+		for (const [reason, screenSize] of [
+			["no screen size", undefined],
+			["no height", { width: 393 }],
+			["no width", { height: 852 }],
+			["only one column", { width: 1, height: 852 }],
+			["zero rows", { width: 393, height: 0 }],
+		] as const) {
+			test(`does not send a horizontal swipe with ${reason}`, async () => {
+				const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: { screenSize } } }));
+				await expect(device.swipe("right")).rejects.toThrow(ActionableError);
+				expect(calls).toEqual([["device", "info", "--device", "test-device"]]);
+			});
+		}
 	});
 
 	test.describe("coordinate rounding", () => {
