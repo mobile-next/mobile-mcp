@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Taps, swipes, typing, button presses, `mobile_open_url` and `mobile_launch_app` wait for the screen to settle and report what changed: nothing, new content, a new screen, a dialog, or a scroll, plus what received the touch, the typed field's value and a short diff of elements. Turn it off with `feedback: false` or `MOBILEMCP_ACTION_FEEDBACK=0` ([#535](https://github.com/mobile-next/mobile-mcp/pull/535))
+
 ## [1.0.24](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.24) (2026-12-24)
 * Fix: `mobile_set_location` sets a latitude south of the equator ([#627](https://github.com/mobile-next/mobile-mcp/pull/627)), thanks to [@zuraiz-anjum](https://github.com/zuraiz-anjum)
 * Fix: Android raw screen dumps work when the device falls back to UiAutomator XML ([#623](https://github.com/mobile-next/mobile-mcp/pull/623)), thanks to [@YichengQiao](https://github.com/YichengQiao)
