@@ -186,6 +186,26 @@ jobs:
     - name: Smoke-test the bundle on this platform
       run: scripts/smoke-test-mcpb.sh "$BUNDLE"
 
+    - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      with:
+        enable-cache: false
+
+    - name: Compare the bundle's tools with the build over stdio
+      env:
+        MOBILEMCP_DISABLE_TELEMETRY: "1"
+      run: |
+        # Outside the checkout, missing packages cannot resolve from the build's node_modules.
+        mv mcpb-build/unpacked "$RUNNER_TEMP/mobile-bundle"
+        cd "$RUNNER_TEMP"
+        entry=$(node -p "require('./mobile-bundle/manifest.json').server.entry_point")
+        check() {
+          uvx --python 3.12 mcp-statecheck@0.2.0 check --protocol-version 2026-07-28 \
+            --timeout 30 --output "$1.json" --stdio -- node "$2"
+        }
+        check build "$GITHUB_WORKSPACE/lib/index.js"
+        check bundle "mobile-bundle/$entry"
+        uvx --python 3.12 mcp-statecheck@0.2.0 compare build.json bundle.json
+
     - name: Upload tested bundle
       uses: actions/upload-artifact@v4
       with:
