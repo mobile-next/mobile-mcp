@@ -1,3 +1,6 @@
+## [1.0.25](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.25) (2026-12-25)
+* Chore: Upgrade `mobilewright` to 1.4.0; mobilecli stays at 1.0.29 ([#634](https://github.com/mobile-next/mobile-mcp/pull/634))
+
 ## [1.0.24](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.24) (2026-12-24)
 * Fix: `mobile_set_location` sets a latitude south of the equator ([#627](https://github.com/mobile-next/mobile-mcp/pull/627)), thanks to [@zuraiz-anjum](https://github.com/zuraiz-anjum)
 * Fix: Android raw screen dumps work when the device falls back to UiAutomator XML ([#623](https://github.com/mobile-next/mobile-mcp/pull/623)), thanks to [@YichengQiao](https://github.com/YichengQiao)
