@@ -105,6 +105,13 @@ export class AndroidRobot implements Robot {
 		// wm size uses the natural orientation even when the foreground app is rotated.
 		try {
 			const displays = this.silentAdb("shell", "dumpsys", "window", "displays").toString();
+			// Older Android releases omit the display id from DisplayInfo. The
+			// header identifies the display, and cur= includes rotation and overrides.
+			const size = displays.match(/^\s*Display: mDisplayId=0\b.*\s+init=.*?\s+cur=([1-9]\d*x[1-9]\d*)\b/m);
+			if (size) {
+				return size[1];
+			}
+
 			const current = displays.match(/^\s*mDisplayInfo=DisplayInfo\{.*?\bdisplayId 0,.*?\breal ([1-9]\d*) x ([1-9]\d*)\b/m);
 			if (current) {
 				return `${current[1]}x${current[2]}`;
