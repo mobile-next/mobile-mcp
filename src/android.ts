@@ -4,9 +4,10 @@ import { existsSync } from "node:fs";
 
 import * as xml from "fast-xml-parser";
 
-import { ActionableError, Button, Dimensions, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
-import { orientLike } from "./coordinate-mapping";
+import { ActionableError, Button, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
 import { validatePackageName, validateLocale, rejectLaunchArgumentsAndEnvironment } from "./utils";
+import type { Dimensions } from "./robot";
+import type { ScreenshotViewport } from "./coordinate-mapping";
 
 export interface AndroidDevice {
 	deviceId: string;
@@ -314,9 +315,13 @@ export class AndroidRobot implements Robot {
 
 	// Older screencap versions include the margins around an overridden display.
 	// Return undefined for a logical PNG and null if the physical frame is unknown.
-	public getScreenshotViewport(png: Dimensions, reported: Dimensions): ScreenElementRect | null | undefined {
-		const screen = orientLike(reported, png);
-		if (png.width === screen.width && png.height === screen.height) {
+	public getScreenshotViewport(png: Dimensions, reported: Dimensions): ScreenshotViewport | null | undefined {
+		// wm size may report the natural orientation. Only the viewport tells us
+		// which way the logical display faces inside a physical screenshot.
+		const matches = ({ width, height }: Dimensions): boolean =>
+			(width === reported.width && height === reported.height)
+			|| (width === reported.height && height === reported.width);
+		if (matches(png)) {
 			return undefined;
 		}
 
@@ -335,9 +340,12 @@ export class AndroidRobot implements Robot {
 		const device = viewport.match(/deviceWidth=(\d+), deviceHeight=(\d+)/);
 		const logical = viewport.match(/logicalFrame=Rect\(0, 0 - (\d+), (\d+)\)/);
 		const frame = viewport.match(/physicalFrame=Rect\((\d+), (\d+) - (\d+), (\d+)\)/);
-		if (!device || !logical || !frame
-			|| Number(device[1]) !== png.width || Number(device[2]) !== png.height
-			|| Number(logical[1]) !== screen.width || Number(logical[2]) !== screen.height) {
+		if (!device || !logical || !frame || Number(device[1]) !== png.width || Number(device[2]) !== png.height) {
+			return null;
+		}
+
+		const screen = { width: Number(logical[1]), height: Number(logical[2]) };
+		if (!matches(screen)) {
 			return null;
 		}
 
@@ -346,7 +354,7 @@ export class AndroidRobot implements Robot {
 			return null;
 		}
 
-		return { x, y, width: right - x, height: bottom - y };
+		return { screen, x, y, width: right - x, height: bottom - y };
 	}
 
 	public async getScreenshot(): Promise<Buffer> {

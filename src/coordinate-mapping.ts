@@ -1,5 +1,9 @@
 import { ClipRegion, Dimensions, ScreenElementRect } from "./robot";
 
+export interface ScreenshotViewport extends ScreenElementRect {
+	screen: Dimensions;
+}
+
 const RATIO_DECIMALS = 3;
 
 const formatRatio = (ratio: number): string => Number(ratio.toFixed(RATIO_DECIMALS)).toString();
@@ -14,7 +18,7 @@ const isLandscape = (size: Dimensions): boolean => size.width > size.height;
  * a landscape app is in front. Taps land in the current rotation's coordinates,
  * so when the two disagree the screen size is turned to match the screenshot.
  */
-export const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensions => {
+const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensions => {
 	if (isLandscape(screen) === isLandscape(screenshot)) {
 		return screen;
 	}
@@ -37,7 +41,7 @@ export const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensio
  * Returns null when a size it needs is unknown, in which case no instruction
  * is better than a wrong one.
  */
-export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen: Dimensions, clip?: ClipRegion, viewport?: ScreenElementRect | null): string | null => {
+export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen: Dimensions, clip?: ClipRegion, viewport?: ScreenshotViewport | null): string | null => {
 	if (!isPositive(screenshot)) {
 		return null;
 	}
@@ -54,7 +58,7 @@ export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen
 		return null;
 	}
 
-	const screen = orientLike(reportedScreen, screenshot);
+	const screen = viewport?.screen ?? orientLike(reportedScreen, screenshot);
 
 	if (screenshot.width === screen.width && screenshot.height === screen.height) {
 		return `Screenshot is ${screenshot.width}x${screenshot.height} and its coordinates match the screen.`;
