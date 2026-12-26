@@ -28,3 +28,27 @@ test("reports an ActionableError as a tool error", async () => {
 	expect(result.isError).toBe(true);
 	expect(result.content[0].text).toBe("Unknown tool in step 1: mobile_does_not_exist. Please fix the issue and try again.");
 });
+
+test("validates the recording time limit before starting mobilecli", async () => {
+	const client = await createConnectedClient();
+	// A bad extension stops valid limits at the first check in the handler, before any device lookup.
+	const start = async (timeLimit: unknown) => {
+		const result: any = await client.callTool({
+			name: "mobile_start_screen_recording",
+			arguments: { device: "nope", output: "clip.txt", timeLimit },
+		});
+		expect(result.isError).toBe(true);
+		return result.content[0].text;
+	};
+
+	try {
+		for (const limit of [-1, 1.5, 4294967296, "-1", "", null, false, []]) {
+			expect(await start(limit)).toContain("timeLimit");
+		}
+		for (const limit of [undefined, 0, "3", 4294967295]) {
+			expect(await start(limit)).toContain(".mp4");
+		}
+	} finally {
+		await client.close();
+	}
+});
