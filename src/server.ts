@@ -1410,19 +1410,15 @@ export const createMcpServer = (): McpServer => {
 			});
 
 			if (moveError === null) {
-				return `Timed out stopping the recording. The file may still be saving to ${outputPath}.`;
+				throw new ActionableError(`Timed out stopping the recording. The file may still be saving to ${outputPath}`);
 			}
 
 			if (moveError) {
-				const message = `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}`;
-				if (process.platform === "win32" && child.killed) {
-					throw new ActionableError(message);
-				}
-				return `${message}.`;
+				throw new ActionableError(`Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}`);
 			}
 
 			if (!fs.existsSync(outputPath)) {
-				return `Recording stopped after ~${durationSeconds}s but the output file was not found at: ${outputPath}`;
+				throw new ActionableError(`Recording stopped after ~${durationSeconds}s but the output file was not found at: ${outputPath}`);
 			}
 
 			const stats = fs.statSync(outputPath);

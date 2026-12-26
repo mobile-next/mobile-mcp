@@ -7,24 +7,28 @@ import path from "node:path";
 import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
-async function checkOutputReservation(useTempPath: boolean) {
+const device = "emulator-5554";
+// Two nine-byte MP4 boxes with one byte of payload each.
+const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
+
+async function withRecorder(run: (client: Client, dir: string, child: EventEmitter, recordingPath: () => string) => Promise<void>) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recording-test-"));
 	const tmpdir = os.tmpdir;
-	let output: string | undefined = useTempPath ? undefined : path.join(dir, "capture.mp4");
-	const device = "emulator-5554";
+	let recordingPath: string;
 	const execute = Mobilecli.prototype.executeCommand;
 	const spawn = Mobilecli.prototype.spawnCommand;
 	const child = new EventEmitter() as any;
 	child.exitCode = 0;
-	// Two nine-byte MP4 boxes with one byte of payload each.
-	const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
-	child.kill = () => child.emit("exit");
+	child.kill = () => {
+		child.killed = true;
+		child.emit("exit");
+	};
 	Mobilecli.prototype.executeCommand = args => args[0] === "--version" ? "mobilecli version 1.0.29"
 		: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 	Mobilecli.prototype.spawnCommand = args => {
 		const file = args[args.indexOf("--output") + 1];
 		fs.writeFileSync(file, video);
-		output ??= file;
+		recordingPath = file;
 		return child;
 	};
 
@@ -32,36 +36,11 @@ async function checkOutputReservation(useTempPath: boolean) {
 	const server = createMcpServer();
 	const client = new Client({ name: "recording-test", version: "1.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-	const start = (id = device, file = output) => client.callTool({
-		name: "mobile_start_screen_recording", arguments: { device: id, output: file },
-	});
 	try {
-		if (useTempPath) {
-			// A temporary directory can be reached through a link, e.g. /var on macOS.
-			const real = path.join(dir, "real");
-			const alias = path.join(dir, "alias");
-			fs.mkdirSync(real);
-			fs.symlinkSync(real, alias, "junction");
-			os.tmpdir = () => alias;
-		}
+		os.tmpdir = () => dir;
 		await server.connect(serverTransport);
 		await client.connect(clientTransport);
-		expect((await start()).isError).toBeFalsy();
-		const exited = once(child, "exit");
-		const stopping = client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
-		await exited;
-		const sameOutput = await start("emulator-5556");
-		const sameDevice = await start(device, path.join(path.dirname(output!), "other.mp4"));
-		child.emit("close");
-		expect((await stopping).isError).toBeFalsy();
-		expect(sameOutput.isError).toBe(true);
-		expect(sameOutput.content).toMatchObject([{ text: expect.stringContaining("still using") }]);
-		expect(sameDevice.isError).toBe(true);
-		expect(sameDevice.content).toMatchObject([{ text: expect.stringContaining("still stopping") }]);
-		expect(fs.readFileSync(output!)).toEqual(video);
-		expect((await start()).isError).toBeFalsy();
-		child.emit("exit");
-		child.emit("close");
+		await run(client, dir, child, () => recordingPath);
 	} finally {
 		os.tmpdir = tmpdir;
 		Mobilecli.prototype.executeCommand = execute;
@@ -71,5 +50,67 @@ async function checkOutputReservation(useTempPath: boolean) {
 	}
 }
 
+async function checkOutputReservation(useTempPath: boolean) {
+	await withRecorder(async (client, dir, child, recordingPath) => {
+		const destination = useTempPath ? undefined : path.join(dir, "capture.mp4");
+		const start = (id = device, file = destination) => client.callTool({
+			name: "mobile_start_screen_recording", arguments: { device: id, output: file },
+		});
+		if (useTempPath) {
+			// A temporary directory can be reached through a link, e.g. /var on macOS.
+			const real = path.join(dir, "real");
+			const alias = path.join(dir, "alias");
+			fs.mkdirSync(real);
+			fs.symlinkSync(real, alias, "junction");
+			os.tmpdir = () => alias;
+		}
+		expect((await start()).isError).toBeFalsy();
+		const output = destination ?? recordingPath();
+		const exited = once(child, "exit");
+		const stopping = client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
+		await exited;
+		const sameOutput = await start("emulator-5556", output);
+		const sameDevice = await start(device, path.join(path.dirname(output), "other.mp4"));
+		child.emit("close");
+		expect((await stopping).isError).toBeFalsy();
+		expect(sameOutput.isError).toBe(true);
+		expect(sameOutput.content).toMatchObject([{ text: expect.stringContaining("still using") }]);
+		expect(sameDevice.isError).toBe(true);
+		expect(sameDevice.content).toMatchObject([{ text: expect.stringContaining("still stopping") }]);
+		expect(fs.readFileSync(output)).toEqual(video);
+		expect((await start(device, output)).isError).toBeFalsy();
+		child.emit("exit");
+		child.emit("close");
+	});
+}
+
 test("a stopped recording holds its output until the file is saved", () => checkOutputReservation(false));
 test("a temporary recording reserves its path through a linked directory", () => checkOutputReservation(true));
+
+test("a failed recording save reports the recovery path and stops a batch by default", async () => {
+	await withRecorder(async (client, dir, child, recordingPath) => {
+		const output = path.join(dir, "occupied.mp4");
+		fs.mkdirSync(output);
+		const steps = [
+			{ name: "mobile_start_screen_recording", arguments: { output } },
+			{ name: "mobile_stop_screen_recording", arguments: {} },
+			{ name: "delay", arguments: { milliseconds: 1 } },
+		];
+
+		child.on("exit", () => child.emit("close"));
+		const started = await client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
+		expect(started.isError).toBeFalsy();
+		const stopped = await client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
+		expect(stopped.isError).toBe(true);
+		expect(stopped.content).toMatchObject([{ text: expect.stringContaining(recordingPath()) }]);
+
+		for (const stopOnError of [undefined, false]) {
+			const result: any = await client.callTool({ name: "mobile_batch_commands", arguments: { device, steps, stopOnError } });
+			const text = result.content[0].text;
+			expect(text).toContain("Step 2 (mobile_stop_screen_recording) failed:");
+			expect(text).toContain(recordingPath());
+			expect(text.includes("Step 3 (delay)")).toBe(stopOnError === false);
+			expect(fs.readFileSync(recordingPath())).toEqual(video);
+		}
+	});
+});
