@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
 const createConnectedClient = async () => {
@@ -22,6 +23,36 @@ test("rejects a step that names an unknown tool", async () => {
 	const text = await runBatch(client, { device: "nope", steps: [{ name: "mobile_does_not_exist", arguments: {} }] });
 	expect(text).toContain("Unknown tool in step 1: mobile_does_not_exist");
 });
+
+for (const { name, message, stopOnError } of [
+	{ name: "mobile_does_not_exist", message: "Unknown tool in step 2: mobile_does_not_exist", stopOnError: true },
+	{ name: "mobile_batch_commands", message: "mobile_batch_commands cannot be nested", stopOnError: false },
+]) {
+	test(`rejects ${name} in step 2 before running step 1`, async () => {
+		const client = await createConnectedClient();
+		const original = Mobilecli.prototype.executeCommand;
+		const commands: string[][] = [];
+		Mobilecli.prototype.executeCommand = args => {
+			commands.push(args);
+			throw new Error("Unexpected device lookup");
+		};
+
+		try {
+			const text = await runBatch(client, {
+				device: "nope",
+				stopOnError,
+				steps: [
+					{ name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } },
+					{ name, arguments: {} },
+				],
+			});
+			expect(commands).toEqual([]);
+			expect(text).toContain(message);
+		} finally {
+			Mobilecli.prototype.executeCommand = original;
+		}
+	});
+}
 
 test("continues past failing steps when stopOnError is false", async () => {
 	const client = await createConnectedClient();
