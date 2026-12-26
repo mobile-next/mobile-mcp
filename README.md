@@ -139,7 +139,7 @@ How we help to scale mobile automation:
 - **`mobile_open_url`** - Open http/https URLs in the device browser
 
 ### Logs & Crash Reports
-- **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, unified log on iOS), optionally saved to a file
+- **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, unified log on iOS), optionally saved to a file. Filtered calls return up to `limit` entries within 20 seconds of capture. Unfiltered calls stop at the limit or after 30 seconds of silence. Set `timeoutSeconds` for a different total capture time. Allow extra time in the MCP client for device setup and delivery (for example, 30 seconds for a 20-second capture).
 - **`mobile_list_crashes`** - List crash reports available on the device
 - **`mobile_get_crash`** - Get the full content of a crash report by its ID
 - **`mobile_batch_commands`** - Run multiple tools in sequence in a single call (e.g. click, type, click), with optional `delay` steps in between, optionally listing screen elements at the end

@@ -159,10 +159,10 @@ export interface Robot {
 	setClipboard?(text: string): Promise<void>;
 
 	/**
-	 * Collect device logs until `limit` entries arrive or `timeoutMs` passes. Returns raw NDJSON lines.
+	 * Collect NDJSON until `limit` entries arrive or the idle or total timeout expires.
 	 * Filters use key=value or key!=value syntax. Optional, not all robots support it.
 	 */
-	getLogs?(limit: number, filters: string[], timeoutMs: number): Promise<string>;
+	getLogs?(limit: number, filters: string[], timeoutMs: number, timeoutMode?: "idle" | "total", signal?: AbortSignal): Promise<string>;
 
 	/**
 	 * Launch an app.

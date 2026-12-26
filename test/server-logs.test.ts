@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { EventEmitter, once } from "node:events";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { MobileDevice } from "../src/mobile-device";
+import { Mobilecli } from "../src/mobilecli";
+import { createMcpServer } from "../src/server";
+
+const device = "emulator-5554";
+
+async function withLogClient(run: (client: Client, commands: string[]) => Promise<void>) {
+	const { executeCommand, spawnCommand } = Mobilecli.prototype;
+	const getLogs = MobileDevice.prototype.getLogs;
+	const env = process.env;
+	const client = new Client({ name: "logs-test", version: "1.0" });
+	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+	const commands: string[] = [];
+	try {
+		process.env = { ...env, MOBILEMCP_DISABLE_TELEMETRY: "1", MOBILEMCP_LEGACY_ROBOT: "0" };
+		Mobilecli.prototype.executeCommand = args => {
+			commands.push(args[0]);
+			return args[0] === "--version" ? "mobilecli version 1.0.29"
+				: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
+		};
+		await createMcpServer().connect(serverTransport);
+		await client.connect(clientTransport);
+		await run(client, commands);
+	} finally {
+		MobileDevice.prototype.getLogs = getLogs;
+		Mobilecli.prototype.executeCommand = executeCommand;
+		Mobilecli.prototype.spawnCommand = spawnCommand;
+		process.env = env;
+		await client.close();
+	}
+}
+
+test("log filters use a total deadline and unfiltered calls keep the idle timeout", async ({}, testInfo) => {
+	await withLogClient(async client => {
+		const calls: Parameters<MobileDevice["getLogs"]>[] = [];
+		MobileDevice.prototype.getLogs = async (limit, filters, timeout, mode) => {
+			calls.push([limit, filters, timeout, mode]);
+			return "";
+		};
+		const logs = (args: Record<string, unknown>) => client.callTool({
+			name: "mobile_get_device_logs", arguments: { device, limit: 8, ...args }
+		});
+		const filter = ["tag=ActivityManager"];
+		expect((await logs({ filter })).content[0]).toMatchObject({ text: "No matching log entries received" });
+		expect((await logs({})).content[0]).toMatchObject({ text: "No log entries received" });
+		const saveTo = testInfo.outputPath("empty.jsonl");
+		const saved = await logs({ filter, timeoutSeconds: 5, saveTo });
+		expect(saved.content[0]).toMatchObject({ text: `Saved 0 log entries to: ${saveTo}` });
+		expect(readFileSync(saveTo, "utf8")).toBe("");
+		await logs({ timeoutSeconds: 2 });
+		for (const timeoutSeconds of [0, 0.5, 2147484]) {
+			expect((await logs({ filter, timeoutSeconds })).isError).toBe(true);
+		}
+		expect(calls).toEqual([
+			[8, filter, 20000, "total"],
+			[8, [], 30000, "idle"],
+			[8, filter, 5000, "total"],
+			[8, [], 2000, "total"],
+		]);
+	});
+});
+
+test("cancelling a log capture preserves the file and stops the batch", async ({}, testInfo) => {
+	await withLogClient(async (client, commands) => {
+		const child = new EventEmitter() as any;
+		child.stdout = new EventEmitter();
+		child.kill = () => {
+			child.killed = true;
+			child.emit("close", null);
+		};
+		Mobilecli.prototype.spawnCommand = () => {
+			child.emit("started");
+			return child;
+		};
+		const saveTo = testInfo.outputPath("existing.jsonl");
+		writeFileSync(saveTo, "PREVIOUS");
+		const controller = new AbortController();
+		const started = once(child, "started");
+		const call = client.callTool({
+			name: "mobile_batch_commands", arguments: { device, stopOnError: false, steps: [
+				{ name: "mobile_get_device_logs", arguments: { saveTo, timeoutSeconds: 2 } },
+				{ name: "mobile_list_available_devices", arguments: {} },
+			] }
+		}, { signal: controller.signal });
+		await started;
+		child.stdout.emit("data", Buffer.from('{"message":"partial"}\n'));
+		controller.abort();
+		await expect(call).rejects.toThrow();
+		await client.ping();
+		expect(child.killed).toBe(true);
+		expect(readFileSync(saveTo, "utf8")).toBe("PREVIOUS");
+		expect(commands).toEqual(["--version", "devices"]);
+	});
+});
