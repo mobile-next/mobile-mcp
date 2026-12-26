@@ -97,12 +97,12 @@ const startStdioServer = async () => {
 		// through onerror rather than the catch below.
 		serveStdio(() => createMcpServer(), { onerror: logMcpError });
 
-		// Exit cleanly on termination signals so node flushes pending work
-		// (including NODE_V8_COVERAGE output). Node's default SIGINT/SIGTERM
-		// handling terminates the process without writing the coverage file,
-		// which makes the `test:mcp` report come back all zeros.
+		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
+		// Give log readers time for their one-second SIGKILL fallback, but bound
+		// shutdown if another handle stays open. Normal exit also flushes coverage.
 		const shutdown = () => {
-			process.exit(0);
+			process.stdin.destroy();
+			setTimeout(() => process.exit(0), 1500).unref();
 		};
 
 		process.on("SIGINT", shutdown);
