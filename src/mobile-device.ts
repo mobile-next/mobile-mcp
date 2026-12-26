@@ -35,6 +35,7 @@ interface UIElementResponse {
 	ref?: string;
 	type: string;
 	label?: string;
+	placeholder?: string;
 	text?: string;
 	name?: string;
 	value?: string;
@@ -84,10 +85,17 @@ interface ClipboardResponse {
 	};
 }
 
+// Android can expose autocomplete fields under their own accessibility class.
+const androidTextFields = new Set([
+	"android.widget.EditText",
+	"android.widget.AutoCompleteTextView",
+	"android.widget.MultiAutoCompleteTextView",
+]);
+
 const flattenUIElement = (element: UIElementResponse): ScreenElement[] => {
 	const screenElement: ScreenElement = {
 		type: element.type,
-		label: element.label,
+		label: androidTextFields.has(element.type) ? element.label || element.placeholder : element.label,
 		text: element.text,
 		name: element.name,
 		value: element.value,
