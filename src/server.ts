@@ -966,7 +966,7 @@ export const createMcpServer = (): McpServer => {
 			direction: z.enum(["up", "down", "left", "right"]).describe("The direction to swipe"),
 			x: z.coerce.number().min(0).optional().describe("The x coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
 			y: z.coerce.number().min(0).optional().describe("The y coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
-			distance: z.coerce.number().min(1).optional().describe("The distance to swipe in pixels. Defaults to 400 pixels for iOS or 30% of screen dimension for Android"),
+			distance: z.coerce.number().min(1).optional().describe("The distance to swipe in pixels. Defaults to 400 pixels for iOS or 30% of screen dimension for Android. Without x and y, at most 60% of the screen dimension"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, direction, x, y, distance }) => {
@@ -981,6 +981,22 @@ export const createMcpServer = (): McpServer => {
 				await robot.swipeFromCoordinate(x, y, direction, distance);
 				const distanceText = distance ? ` ${distance} pixels` : "";
 				return `Swiped ${direction}${distanceText} from coordinates: ${x}, ${y}`;
+			} else if (distance !== undefined) {
+				// Swipe the given distance across the center, at most from 20% to 80% of the screen, clear of system gestures and bars
+				const { width, height } = await robot.getScreenSize();
+				const horizontal = direction === "left" || direction === "right";
+				const longest = Math.floor((horizontal ? width : height) * 0.6);
+				if (!(longest >= 1)) {
+					throw new ActionableError("Could not read the screen size. Provide x and y to start the swipe from a point");
+				}
+
+				const length = Math.min(Math.round(distance), longest);
+				const half = Math.round(length / 2);
+				const offset = direction === "up" || direction === "left" ? half : -half;
+				const startX = Math.floor(width / 2) + (horizontal ? offset : 0);
+				const startY = Math.floor(height / 2) + (horizontal ? 0 : offset);
+				await robot.swipeFromCoordinate(startX, startY, direction, length);
+				return `Swiped ${direction} ${length} pixels on screen${distance > longest ? ", the longest swipe that fits" : ""}`;
 			} else {
 				// Use center-based swipe
 				await robot.swipe(direction);
