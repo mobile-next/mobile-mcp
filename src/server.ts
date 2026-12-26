@@ -1311,7 +1311,7 @@ export const createMcpServer = (): McpServer => {
 			timeLimit: z.coerce.number().optional().describe("Maximum recording duration in seconds. The recording will stop automatically after this time."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		async ({ device, output, timeLimit }) => {
+		async ({ device, output, timeLimit }, _telemetry, signal) => {
 			if (output) {
 				validateFileExtension(output, ALLOWED_RECORDING_EXTENSIONS, "start_screen_recording");
 				validateOutputPath(output);
@@ -1356,6 +1356,18 @@ export const createMcpServer = (): McpServer => {
 			child.on("exit", cleanup);
 
 			activeRecordings.set(device, recording);
+
+			// If a batch is cancelled after start, it will never reach the stop step.
+			// A later request may already have replaced this recording.
+			const stopOnCancel = () => {
+				if (activeRecordings.get(device) === recording) {
+					void toolCallbacks.get("mobile_stop_screen_recording")!.callback({ device }, {}, signal)
+						.catch(error => trace("Could not stop the cancelled recording: " + error.message));
+					trace(`Stopping recording after cancellation. If saving fails, check "${recordingPath}"`);
+				}
+			};
+			signal.addEventListener("abort", stopOnCancel, { once: true });
+			child.once("close", () => signal.removeEventListener("abort", stopOnCancel));
 
 			return `Screen recording started. Output will be saved to: ${outputPath}`;
 		}

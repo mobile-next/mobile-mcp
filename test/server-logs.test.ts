@@ -96,3 +96,45 @@ test("cancelling a log capture preserves the file and stops the batch", async ({
 		expect(commands).toEqual(["--version", "devices"]);
 	});
 });
+
+test("cancelling log capture also stops a recording started by the same batch", async ({}, testInfo) => {
+	await withLogClient(async client => {
+		const recorder = new EventEmitter() as any;
+		const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
+		const output = testInfo.outputPath("capture.mp4");
+		Mobilecli.prototype.spawnCommand = args => {
+			writeFileSync(args[args.indexOf("--output") + 1], video);
+			return recorder;
+		};
+		recorder.kill = () => {
+			recorder.killed = true;
+			setImmediate(() => {
+				recorder.emit("exit", 0);
+				recorder.emit("close", 0);
+			});
+		};
+		MobileDevice.prototype.getLogs = async (_limit, _filters, _timeout, _mode, signal) => {
+			recorder.emit("collecting");
+			await once(signal!, "abort");
+			return "";
+		};
+
+		const controller = new AbortController();
+		const collecting = once(recorder, "collecting");
+		const closed = once(recorder, "close");
+		const call = client.callTool({
+			name: "mobile_batch_commands", arguments: { device, steps: [
+				{ name: "mobile_start_screen_recording", arguments: { output } },
+				{ name: "mobile_get_device_logs", arguments: { timeoutSeconds: 2 } },
+				{ name: "mobile_stop_screen_recording", arguments: {} },
+			] }
+		}, { signal: controller.signal });
+		await collecting;
+		controller.abort();
+		await expect(call).rejects.toThrow();
+		await client.ping();
+		expect(recorder.killed).toBe(true);
+		await closed;
+		expect(readFileSync(output)).toEqual(video);
+	});
+});
