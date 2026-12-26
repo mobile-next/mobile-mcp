@@ -7,7 +7,7 @@ const originalFetch = globalThis.fetch;
 const requests: string[] = [];
 let cleanupSignal: AbortSignal | null | undefined;
 
-function mockAgent(actions: () => Response, failCleanup = false) {
+function mockAgent(input: () => Response, failCleanup = false) {
 	requests.length = 0;
 	cleanupSignal = undefined;
 	globalThis.fetch = async (url, init) => {
@@ -16,8 +16,8 @@ function mockAgent(actions: () => Response, failCleanup = false) {
 		if (path === "/session") {
 			return Response.json({ value: { sessionId: "test" } });
 		}
-		if (path === "/session/test/actions") {
-			return actions();
+		if (init?.method === "POST") {
+			return input();
 		}
 		cleanupSignal = init?.signal;
 		if (failCleanup) {
@@ -47,6 +47,24 @@ for (const [name, gesture] of Object.entries(gestures)) {
 		expect(requests).toEqual(["POST /session", "POST /session/test/actions", "DELETE /session/test"]);
 	});
 }
+
+test("a rejected text request reports the WebDriver error", async () => {
+	mockAgent(() => Response.json({ value: { message: "Keyboard unavailable" } }, { status: 400 }));
+	await expect(agent.sendKeys("draft")).rejects.toThrow(/^WebDriver wda\/keys request failed: 400 Keyboard unavailable$/);
+	expect(requests).toEqual(["POST /session", "POST /session/test/wda/keys", "DELETE /session/test"]);
+});
+
+test("Enter reports a rejected newline", async () => {
+	mockAgent(() => new Response("No keyboard", { status: 400 }));
+	await expect(agent.pressButton("ENTER")).rejects.toThrow("400 No keyboard");
+	expect(requests).toEqual(["POST /session", "POST /session/test/wda/keys", "DELETE /session/test"]);
+});
+
+test("a rejected hardware button reports the WebDriver error", async () => {
+	mockAgent(() => Response.json({ value: { message: "Button unavailable" } }, { status: 500 }));
+	await expect(agent.pressButton("HOME")).rejects.toThrow("500 Button unavailable");
+	expect(requests).toEqual(["POST /session", "POST /session/test/wda/pressButton", "DELETE /session/test"]);
+});
 
 test("a failed cleanup does not mask the original non-JSON error", async () => {
 	mockAgent(() => new Response("  Bad Gateway\n", { status: 502 }), true);
