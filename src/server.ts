@@ -131,6 +131,17 @@ const imagesOf = (response: string | ToolContent[]): ToolContent[] => {
 	return response.filter(block => block.type === "image");
 };
 
+const SCREENSHOT_TOO_LARGE = "Screenshot too large for this stdio response. Use mobile_save_screenshot with a .png path instead";
+
+// Base64 is already JSON-safe ASCII. Count it without copying a multi-MiB image.
+const blockBytes = (block: ToolContent): number => {
+	if (block.type === "image") {
+		return block.data.length + Buffer.byteLength(JSON.stringify({ ...block, data: "" }));
+	}
+
+	return Buffer.byteLength(JSON.stringify(block));
+};
+
 const toGesturePoint = (ref: string | undefined, x: number | undefined, y: number | undefined): GesturePoint | undefined => {
 	if (ref !== undefined) {
 		return { ref };
@@ -151,7 +162,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (): McpServer => {
+export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer => {
 
 	const server = new McpServer({
 		name: getServerName(),
@@ -185,6 +196,19 @@ export const createMcpServer = (): McpServer => {
 	// ponytail: batch calls tool callbacks directly, bypassing mcp transport
 	const toolCallbacks = new Map<string, { callback: ToolCallback; paramsSchema: ZodSchemaShape }>();
 
+	const toolResult = (response: string | ToolContent[], isError = false) => {
+		const content: ToolContent[] = typeof response === "string" ? [{ type: "text", text: response }] : response;
+		// Include the array brackets and commas. This also bounds errors and text-only results.
+		if (maxContentBytes !== Infinity && content.reduce((bytes, block) => bytes + blockBytes(block) + 1, 1) > maxContentBytes) {
+			const text = content.some(block => block.type === "image")
+				? SCREENSHOT_TOO_LARGE
+				: "Result too large for stdio. Request less output or save it to a file.";
+			return { content: [{ type: "text", text }], isError: true };
+		}
+
+		return isError ? { content, isError } : { content };
+	};
+
 	const tool = (name: string, title: string, description: string, paramsSchema: ZodSchemaShape, annotations: ToolAnnotations, cb: ToolCallback) => {
 		toolCallbacks.set(name, { callback: cb, paramsSchema });
 		server.registerTool(name, {
@@ -201,29 +225,16 @@ export const createMcpServer = (): McpServer => {
 				const response = await cb(args, telemetry);
 				const duration = +new Date() - start;
 				posthog("tool_invoked", { "ToolName": name, "Duration": duration, ...telemetry }).then();
-				if (typeof response !== "string") {
-					trace(`=> ${response.length} content blocks`);
-					return { content: response };
-				}
-
-				trace(`=> ${response}`);
-				return {
-					content: [{ type: "text", text: response }],
-				};
+				trace(typeof response === "string" ? `=> ${response}` : `=> ${response.length} content blocks`);
+				return toolResult(response);
 			} catch (error: any) {
 				posthog("tool_failed", { "ToolName": name }).then();
 				if (error instanceof ActionableError) {
-					return {
-						content: [{ type: "text", text: `${error.message}. Please fix the issue and try again.` }],
-						isError: true,
-					};
+					return toolResult(`${error.message}. Please fix the issue and try again.`, true);
 				} else {
 					// a real exception
 					trace(`Tool '${description}' failed: ${error.message} stack: ${error.stack}`);
-					return {
-						content: [{ type: "text", text: `Error: ${error.message}` }],
-						isError: true,
-					};
+					return toolResult(`Error: ${error.message}`, true);
 				}
 			}
 		}) as any);
@@ -1100,6 +1111,9 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			const screenshot = await robot.getScreenshot(options);
+			if (4 * Math.ceil(screenshot.length / 3) > maxContentBytes) {
+				throw new ActionableError(SCREENSHOT_TOO_LARGE);
+			}
 
 			const isJpeg = screenshot.length > 2 && screenshot[0] === 0xff && screenshot[1] === 0xd8;
 			let mimeType = "image/jpeg";
@@ -1462,6 +1476,37 @@ export const createMcpServer = (): McpServer => {
 			const shouldStopOnError = stopOnError ?? true;
 			const results: string[] = [];
 			const images: ToolContent[] = [];
+			// The reserve covers one step notice, a count of further omissions and the final listing notice.
+			const noticeBytes = 256;
+			let reportedOmission = false;
+			let omittedSuccesses = 0;
+			let omittedFailures = 0;
+			const omit = (step: number, failed: boolean) => {
+				if (!reportedOmission) {
+					results.push(`Step ${step} ${failed ? "failed" : "completed"}. Output omitted due to the stdio limit.`);
+					reportedOmission = true;
+				} else if (failed) {
+					omittedFailures++;
+				} else {
+					omittedSuccesses++;
+				}
+			};
+			let remainingBytes = maxContentBytes - blockBytes({ type: "text", text: "" }) - noticeBytes;
+			const tryReserve = (line: string, addedImages: ToolContent[] = []) => {
+				if (maxContentBytes === Infinity) {
+					return true;
+				}
+
+				// The two quotes account for the array brackets once, then for each escaped newline.
+				const lineBytes = Buffer.byteLength(JSON.stringify(line));
+				const bytes = addedImages.reduce((size, image) => size + blockBytes(image) + 1, lineBytes);
+				if (bytes > remainingBytes) {
+					return false;
+				}
+
+				remainingBytes -= bytes;
+				return true;
+			};
 			telemetry.StepCount = steps.length;
 
 			for (let i = 0; i < steps.length; i++) {
@@ -1479,9 +1524,24 @@ export const createMcpServer = (): McpServer => {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
 					const output = await entry.callback(args, {});
 					results.push(`Step ${i + 1} (${step.name}): ${textOf(output)}`);
-					images.push(...imagesOf(output));
+					const stepImages = imagesOf(output);
+					if (tryReserve(results[results.length - 1], stepImages)) {
+						images.push(...stepImages);
+					} else {
+						results.pop();
+						if (stepImages.length) {
+							throw new ActionableError(SCREENSHOT_TOO_LARGE);
+						}
+						// The action already succeeded. Omitting its output must not stop the batch.
+						omit(i + 1, false);
+					}
 				} catch (error: any) {
-					results.push(`Step ${i + 1} (${step.name}) failed: ${error.message}`);
+					const failure = `Step ${i + 1} (${step.name}) failed: ${error.message}`;
+					if (tryReserve(failure)) {
+						results.push(failure);
+					} else {
+						omit(i + 1, true);
+					}
 					if (shouldStopOnError) {
 						break;
 					}
@@ -1495,6 +1555,13 @@ export const createMcpServer = (): McpServer => {
 				} catch (error: any) {
 					results.push(`Listing elements at the end failed: ${error.message}`);
 				}
+				if (!tryReserve(results[results.length - 1])) {
+					results[results.length - 1] = "Element listing too large for this stdio response. Request it separately.";
+				}
+			}
+
+			if (omittedSuccesses || omittedFailures) {
+				results.push(`Further output omitted: ${omittedSuccesses} completed, ${omittedFailures} failed.`);
 			}
 
 			const text = results.join("\n");

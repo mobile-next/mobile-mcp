@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { execFileSync, spawn, ChildProcess } from "node:child_process";
-import { ActionableError } from "./robot";
+import { ActionableError, SCREENSHOT_MAX_BUFFER } from "./robot";
 
 export interface MobilecliCrashEntry {
 	processName: string;
@@ -104,7 +104,7 @@ export class Mobilecli {
 		const path = this.getPath();
 		return execFileSync(path, args, {
 			encoding: "buffer",
-			maxBuffer: MAX_BUFFER_SIZE,
+			maxBuffer: args[0] === "screenshot" ? SCREENSHOT_MAX_BUFFER : MAX_BUFFER_SIZE,
 			timeout: TIMEOUT,
 		}) as Buffer;
 	}
