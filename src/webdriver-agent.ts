@@ -62,16 +62,23 @@ export class WebDriverAgent {
 		return json.value.sessionId;
 	}
 
-	public async deleteSession(sessionId: string) {
+	public async deleteSession(sessionId: string, signal?: AbortSignal) {
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const response = await fetch(url, { method: "DELETE" });
+		const response = await fetch(url, { method: "DELETE", signal });
 		return response.json();
 	}
 
 	public async withinSession(fn: (url: string) => Promise<any>) {
 		const sessionId = await this.createSession();
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const result = await fn(url);
+		let result;
+		try {
+			result = await fn(url);
+		} catch (error) {
+			// Bound cleanup so an unresponsive agent cannot hold up the original error.
+			await this.deleteSession(sessionId, AbortSignal.timeout(2000)).catch(() => undefined);
+			throw error;
+		}
 		await this.deleteSession(sessionId);
 		return result;
 	}
@@ -102,8 +109,7 @@ export class WebDriverAgent {
 
 	public async sendKeys(keys: string) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/wda/keys`;
-			await fetch(url, {
+			await this.performInput(sessionUrl, "wda/keys", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -131,8 +137,7 @@ export class WebDriverAgent {
 		}
 
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/wda/pressButton`;
-			const response = await fetch(url, {
+			const response = await this.performInput(sessionUrl, "wda/pressButton", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -146,10 +151,28 @@ export class WebDriverAgent {
 		});
 	}
 
+	private async performInput(sessionUrl: string, path: "actions" | "wda/keys" | "wda/pressButton", options: RequestInit): Promise<Response> {
+		const controller = new AbortController();
+		const response = await fetch(`${sessionUrl}/${path}`, { ...options, signal: controller.signal });
+		if (!response.ok) {
+			// The agent already rejected the input. Don't let an incomplete error body delay session cleanup indefinitely.
+			const timer = setTimeout(() => controller.abort(), 2000);
+			const text = await response.text().catch(() => "").finally(() => clearTimeout(timer));
+			let message: unknown;
+			try {
+				message = JSON.parse(text)?.value?.message;
+			} catch {
+				message = text.trim();
+			}
+			const detail = typeof message === "string" && message ? ` ${message}` : "";
+			throw new ActionableError(`WebDriver ${path} request failed: ${response.status}${detail}`);
+		}
+		return response;
+	}
+
 	public async tap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performInput(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -175,8 +198,7 @@ export class WebDriverAgent {
 
 	public async doubleTap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performInput(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -208,8 +230,7 @@ export class WebDriverAgent {
 
 	public async longPress(x: number, y: number, duration: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performInput(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -334,8 +355,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performInput(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -356,11 +376,6 @@ export class WebDriverAgent {
 					]
 				}),
 			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
 
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
@@ -395,8 +410,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performInput(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -417,11 +431,6 @@ export class WebDriverAgent {
 					]
 				}),
 			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
 
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
