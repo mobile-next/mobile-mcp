@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, sep, toNamespacedPath } from "node:path";
 import { execFileSync, spawn, ChildProcess } from "node:child_process";
 import { ActionableError } from "./robot";
 
@@ -78,7 +78,12 @@ export class Mobilecli {
 
 	private getPath(): string {
 		if (!this.path) {
-			this.path = Mobilecli.getMobilecliPath();
+			const binary = Mobilecli.getMobilecliPath();
+			// A pnpm dlx cache path can exceed MAX_PATH. On Windows, spawn then
+			// reports ENOENT even though the binary exists. Keep bare commands on PATH.
+			this.path = process.platform === "win32" && binary.length >= 260 && isAbsolute(binary)
+				? toNamespacedPath(binary)
+				: binary;
 		}
 		return this.path;
 	}
