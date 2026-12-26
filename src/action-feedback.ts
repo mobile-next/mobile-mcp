@@ -395,7 +395,9 @@ const MASKED_VALUE = /^[•●*·\u2022]+$/;
  * whose content changed) and check that it holds what was typed.
  */
 export const checkTypedText = (diff: ElementDiff, after: ScreenElement[], typed: string): TypingCheck => {
-	const field = after.find(element => element.focused) ??
+	// Android can mark both a container and its editable child as focused.
+	const field = after.find(element => element.focused && TEXT_FIELD_TYPE.test(shortType(element.type))) ??
+		after.find(element => element.focused) ??
 		diff.changed.find(change => TEXT_FIELD_TYPE.test(shortType(change.after.type)) && (change.fields.includes("text") || change.fields.includes("value")))?.after;
 	if (!field) {
 		return { status: "no_field" };

@@ -221,6 +221,17 @@ test.describe("buildReport and formatReport", () => {
 		expect(text).toContain("Field: @e2 EditText \"email\" value=\"e@example.com\" MISMATCH, typed \"me@example.com\"");
 	});
 
+	test("typing checks the focused text field rather than a focused container", () => {
+		const container = element("android.widget.FrameLayout", 48, 300, 984, 140, { ref: "@e2", focused: true });
+		const input = element("android.widget.EditText", 48, 300, 984, 140, { ref: "@e3", focused: true, text: "" });
+		const before = [title, container, input];
+		const after = [title, container, { ...input, text: "a" }];
+		const text = formatReport(buildReport({ kind: "typing", text: "a" }, { elements: before }, { elements: after }, settled));
+
+		expect(text).toContain("Field: @e3 EditText");
+		expect(text).not.toContain("MISMATCH");
+	});
+
 	test("typing reports the field value when it matches, even without focus info", () => {
 		const after = [title, { ...emailField, text: "me@example.com" }, termsBox, doneButton];
 		const text = formatReport(buildReport({ kind: "typing", text: "me@example.com" }, { elements: form }, { elements: after }, settled));
