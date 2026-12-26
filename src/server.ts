@@ -364,7 +364,7 @@ export const createMcpServer = (): McpServer => {
 						agentVerifiedSimulators.add(deviceId);
 					}
 
-					return new MobileDevice(deviceId);
+					return new MobileDevice(deviceId, device.platform);
 				}
 			}
 		}
@@ -1141,7 +1141,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_set_orientation",
 		"Set Orientation",
-		"Change the screen orientation of the device",
+		"Change the screen orientation of the device. On Android this turns off Auto-rotate and replaces the rotation lock. Switching back to portrait or disconnecting does not restore the previous settings.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			orientation: z.enum(["portrait", "landscape"]).describe("The desired orientation"),
@@ -1149,8 +1149,23 @@ export const createMcpServer = (): McpServer => {
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 		async ({ device, orientation }) => {
 			const robot = getRobotFromDevice(device);
-			await robot.setOrientation(orientation);
-			return `Changed device orientation to ${orientation}`;
+			const isAndroid = robot instanceof AndroidRobot || (robot instanceof MobileDevice && robot.platform === "android");
+			try {
+				await robot.setOrientation(orientation);
+			} catch (error) {
+				// Both Android backends disable auto-rotate before writing the angle.
+				if (isAndroid && error instanceof Error) {
+					throw new Error(`${error.message.trimEnd()}\nAuto-rotate may be off. Check Android Quick Settings.`, { cause: error });
+				}
+				throw error;
+			}
+
+			const message = `Changed device orientation to ${orientation}`;
+			if (isAndroid) {
+				return `${message}. Auto-rotate stays off after disconnecting. If it was on before, turn it back on in Android Quick Settings when finished.`;
+			}
+
+			return message;
 		}
 	);
 
