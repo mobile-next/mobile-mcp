@@ -290,6 +290,7 @@ export const createMcpServer = (): McpServer => {
 
 	const mobilecli = new Mobilecli();
 	const activeRecordings = new Map<string, ActiveRecording>();
+	const stoppingDevices = new Set<string>();
 	const recordingOutputs = new Set<string>();
 	const outputKey = (file: string) => process.platform === "win32" ? file.toLowerCase() : file;
 	const agentVerifiedSimulators = new Set<string>();
@@ -1307,6 +1308,10 @@ export const createMcpServer = (): McpServer => {
 				validateFileExtension(output, ALLOWED_RECORDING_EXTENSIONS, "start_screen_recording");
 			}
 
+			if (stoppingDevices.has(device)) {
+				throw new ActionableError(`Device "${device}" is still stopping its previous recording. Wait for mobile_stop_screen_recording to finish`);
+			}
+
 			const destination = output ? validateOutputPath(output) : undefined;
 			if (destination && recordingOutputs.has(outputKey(destination))) {
 				throw new ActionableError(`Another recording is still using "${output}". Wait for it to finish or choose a different output.`);
@@ -1389,6 +1394,9 @@ export const createMcpServer = (): McpServer => {
 			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
 			child.kill("SIGINT");
 
+			// The daemon can still own the recorder after the CLI exits, even for a different output.
+			stoppingDevices.add(device);
+
 			let timeout: NodeJS.Timeout;
 			const stopTimeout = new Promise<null>(resolve => {
 				timeout = setTimeout(() => {
@@ -1396,7 +1404,10 @@ export const createMcpServer = (): McpServer => {
 					resolve(null);
 				}, 5 * 60 * 1000);
 			});
-			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => clearTimeout(timeout));
+			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => {
+				clearTimeout(timeout);
+				stoppingDevices.delete(device);
+			});
 
 			if (moveError === null) {
 				return `Timed out stopping the recording. The file may still be saving to ${outputPath}.`;

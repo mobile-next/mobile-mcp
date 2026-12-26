@@ -32,7 +32,9 @@ async function checkOutputReservation(useTempPath: boolean) {
 	const server = createMcpServer();
 	const client = new Client({ name: "recording-test", version: "1.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-	const start = () => client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
+	const start = (id = device, file = output) => client.callTool({
+		name: "mobile_start_screen_recording", arguments: { device: id, output: file },
+	});
 	try {
 		if (useTempPath) {
 			// A temporary directory can be reached through a link, e.g. /var on macOS.
@@ -48,10 +50,14 @@ async function checkOutputReservation(useTempPath: boolean) {
 		const exited = once(child, "exit");
 		const stopping = client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
 		await exited;
-		const overlapping = await start();
+		const sameOutput = await start("emulator-5556");
+		const sameDevice = await start(device, path.join(path.dirname(output!), "other.mp4"));
 		child.emit("close");
 		expect((await stopping).isError).toBeFalsy();
-		expect(overlapping.isError).toBe(true);
+		expect(sameOutput.isError).toBe(true);
+		expect(sameOutput.content).toMatchObject([{ text: expect.stringContaining("still using") }]);
+		expect(sameDevice.isError).toBe(true);
+		expect(sameDevice.content).toMatchObject([{ text: expect.stringContaining("still stopping") }]);
 		expect(fs.readFileSync(output!)).toEqual(video);
 		expect((await start()).isError).toBeFalsy();
 		child.emit("exit");
