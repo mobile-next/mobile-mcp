@@ -213,20 +213,35 @@ export class AndroidRobot implements Robot {
 			if (result.includes("cmd: not found")) {
 				return this.launchWithMonkey(packageName);
 			}
-			const component = result
-				.split("\n")
-				.map(line => line.trim())
-				.find(line => line.startsWith(`${packageName}/`));
-			if (!component) {
-				throw new Error("No launcher activity found");
-			}
+			// The package manager also lists private aliases. Only try another
+			// component if Android explicitly rejected this one as non-exported.
+			const notExported = /Permission Denial: starting Intent .* not exported from uid /;
+			for (const line of result.split("\n")) {
+				const component = line.trim();
+				if (!component.startsWith(`${packageName}/`)) {
+					continue;
+				}
 
-			// am can report a failed start on stderr with exit code 0, even after a successful query.
-			const activity = this.escapeShellText(component);
-			const output = this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", activity, "2>&1").toString();
-			if (/^Error:/m.test(output)) {
-				throw new Error(output);
+				const activity = this.escapeShellText(component);
+				let output: string;
+				try {
+					output = this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", activity, "2>&1").toString();
+				} catch (error: any) {
+					if (error.status && notExported.test(error.stdout?.toString() ?? "")) {
+						continue;
+					}
+					throw error;
+				}
+				// am can report a failed start on stderr with exit code 0.
+				if (notExported.test(output)) {
+					continue;
+				}
+				if (/^Error:/m.test(output)) {
+					throw new Error(output);
+				}
+				return;
 			}
+			throw new Error("No accessible launcher activity found");
 		} catch (error) {
 			if (error instanceof ActionableError) {
 				throw error;

@@ -103,6 +103,51 @@ test.describe("legacy Android launchApp", () => {
 		await expect(robot.launchApp("com.example.app")).rejects.toThrow(/restore.*user_rotation.*accelerometer_rotation/);
 	});
 
+	test("skips a private launcher alias when another launcher is exported", async () => {
+		const robot = new AndroidRobot("test");
+		const starts: string[] = [];
+		robot.silentAdb = (...args) => {
+			if (args[1] === "cmd") {
+				return Buffer.from("com.example.app/.Private\ncom.example.app/.Public\n");
+			}
+			starts.push(args[args.indexOf("-n") + 1]);
+			if (starts.length === 1) {
+				throw Object.assign(new Error("am start failed"), {
+					status: 255,
+					stdout: Buffer.from("java.lang.SecurityException: Permission Denial: starting Intent { cmp=com.example.app/.Private } from null (uid=2000) not exported from uid 10132\n"),
+				});
+			}
+			return Buffer.from("Starting: Intent { cmp=com.example.app/.Public }\n");
+		};
+
+		await robot.launchApp("com.example.app");
+		expect(starts).toEqual(["com.example.app/.Private", "com.example.app/.Public"]);
+	});
+
+	test("rejects a private-only launcher even if am exits successfully", async () => {
+		const robot = new AndroidRobot("test");
+		robot.silentAdb = (...args) => Buffer.from(args[1] === "cmd"
+			? "com.example.app/.Private\n"
+			: "Permission Denial: starting Intent { cmp=com.example.app/.Private } not exported from uid 10132\n");
+
+		await expect(robot.launchApp("com.example.app")).rejects.toThrow(ActionableError);
+	});
+
+	test("does not try another launcher after an ambiguous ADB failure", async () => {
+		const robot = new AndroidRobot("test");
+		let starts = 0;
+		robot.silentAdb = (...args) => {
+			if (args[1] === "cmd") {
+				return Buffer.from("com.example.app/.Main\ncom.example.app/.Other\n");
+			}
+			starts++;
+			throw new Error("adb timed out");
+		};
+
+		await expect(robot.launchApp("com.example.app")).rejects.toThrow(ActionableError);
+		expect(starts).toBe(1);
+	});
+
 	test("reports an activity that disappears between query and start even when am exits successfully", async () => {
 		const robot = new AndroidRobot("test");
 		robot.silentAdb = (...args) => Buffer.from(args[1] === "cmd"
