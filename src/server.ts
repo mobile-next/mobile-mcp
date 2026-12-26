@@ -32,6 +32,7 @@ const DEFAULT_SCREENSHOT_MAX_SIZE = 1024;
 const BATCH_DELAY_STEP = "delay";
 const MAX_BATCH_DELAY_MS = 10000;
 const ALLOWED_RECORDING_EXTENSIONS = [".mp4"];
+const MAX_RECORDING_SECONDS = 4294967295; // mobilecli MaxScreenRecordTimeLimit
 
 // honors https://consoledonottrack.com as well as our own opt-out
 const isTelemetryDisabled = (): boolean => !!process.env.MOBILEMCP_DISABLE_TELEMETRY || process.env.DO_NOT_TRACK === "1";
@@ -1298,7 +1299,11 @@ export const createMcpServer = (): McpServer => {
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			output: z.string().optional().describe("The file path to save the recording to. Filename must end with .mp4. If not provided, a temporary path will be used."),
-			timeLimit: z.coerce.number().optional().describe("Maximum recording duration in seconds. The recording will stop automatically after this time."),
+			// Keep numeric strings, but don't coerce null, false or a blank string to an unlimited recording.
+			timeLimit: z.preprocess(
+				value => typeof value === "string" && value.trim() !== "" ? Number(value) : value,
+				z.number().int().min(0).max(MAX_RECORDING_SECONDS),
+			).optional().describe("Maximum recording duration in whole seconds. Omit or set to 0 for no time limit."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 		async ({ device, output, timeLimit }) => {
