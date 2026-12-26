@@ -171,16 +171,30 @@ export class MobileDevice implements Robot {
 		}
 	}
 
+	private getDeviceInfo(): DeviceInfoResponse["data"]["device"] {
+		return this.runJsonCommand<DeviceInfoResponse>(["device", "info"]).data.device;
+	}
+
 	public async getScreenSize(): Promise<ScreenSize> {
-		const response = this.runJsonCommand<DeviceInfoResponse>(["device", "info"]);
-		if (response.data.device.screenSize) {
-			return response.data.device.screenSize;
-		}
-		return { width: 0, height: 0, scale: 1.0 };
+		return this.getDeviceInfo().screenSize ?? { width: 0, height: 0, scale: 1.0 };
 	}
 
 	public async swipe(direction: SwipeDirection): Promise<void> {
-		const { width, height } = await this.getScreenSize();
+		const { platform, type, screenSize } = this.getDeviceInfo();
+		let { width, height } = screenSize ?? { width: 0, height: 0 };
+
+		// Physical iOS devices report the panel size via lockdown, even when
+		// the foreground app is rotated. DeviceKit swipes use the app's axes.
+		if (platform === "ios" && type === "real" && width > 0 && height > 0 && width !== height) {
+			const orientation = await this.getOrientation();
+			if (orientation !== "portrait" && orientation !== "landscape") {
+				throw new ActionableError("Cannot determine the screen orientation for a centered swipe");
+			}
+			if ((orientation === "landscape") !== (width > height)) {
+				[width, height] = [height, width];
+			}
+		}
+
 		const horizontal = direction === "left" || direction === "right";
 		const span = horizontal ? width : height;
 		const cross = horizontal ? height : width;
@@ -188,7 +202,7 @@ export class MobileDevice implements Robot {
 			throw new ActionableError("Cannot determine a usable screen size for a centered swipe");
 		}
 
-		// Keep the 400-pixel swipe where it fits. On smaller screens use the
+		// Keep the 400-unit swipe where it fits. On smaller screens use the
 		// same 20% and 80% positions as the legacy Android robot.
 		const center = Math.floor(span / 2);
 		const low = span > 400 ? center - 200 : Math.floor(span * 0.2);

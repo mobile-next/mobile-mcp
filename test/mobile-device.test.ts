@@ -71,6 +71,44 @@ test.describe("MobileDevice", () => {
 			});
 		}
 
+		for (const [width, height, orientation, direction, coordinates] of [
+			[393, 852, "landscape", "right", "226,196,626,196"],
+			[393, 852, "landscape", "up", "426,314,426,78"],
+			[1032, 1376, "landscape", "left", "888,516,488,516"],
+			[852, 393, "landscape", "down", "426,78,426,314"],
+			[393, 852, "portrait", "right", "78,426,314,426"],
+		] as const) {
+			test(`centers ${direction} on iOS in ${orientation} with ${width}x${height} reported`, async () => {
+				const info = { platform: "ios", type: "real", screenSize: { width, height } };
+				const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: info, orientation } }));
+				await device.swipe(direction);
+				expect(calls).toEqual([
+					["device", "info", "--device", "test-device"],
+					["device", "orientation", "get", "--device", "test-device"],
+					["io", "swipe", coordinates, "--device", "test-device"],
+				]);
+			});
+		}
+
+		test("does not send a gesture when the iOS orientation is unknown", async () => {
+			const info = { platform: "ios", type: "real", screenSize: { width: 393, height: 852 } };
+			const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: info } }));
+			await expect(device.swipe("up")).rejects.toThrow(ActionableError);
+			expect(calls.some(args => args[0] === "io")).toBe(false);
+		});
+
+		for (const [platform, type] of [["ios", "simulator"], ["android", "real"]]) {
+			test(`uses the reported size on ${platform} ${type} without an orientation query`, async () => {
+				const info = { platform, type, screenSize: { width: 852, height: 393 } };
+				const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: info } }));
+				await device.swipe("down");
+				expect(calls).toEqual([
+					["device", "info", "--device", "test-device"],
+					["io", "swipe", "426,78,426,314", "--device", "test-device"],
+				]);
+			});
+		}
+
 		for (const [reason, screenSize] of [
 			["no screen size", undefined],
 			["no height", { width: 393 }],
