@@ -1,3 +1,5 @@
+import type { Shot, Target } from "../types";
+
 // width and height from a PNG's IHDR chunk, big-endian at bytes 16..23
 export function pngSize(bytes: Uint8Array): { width: number; height: number } {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -30,4 +32,19 @@ export function fitInside(columnsLimit: number, rowsLimit: number, width: number
 	const columnsAtFullHeight = (maxRows * width * CELL_ASPECT) / height;
 
 	return { columns: clampCells(columnsAtFullHeight), rows: clampCells(maxRows) };
+}
+
+// The screen size is read once when the mirror opens. Use the current frame
+// to orient it, but keep the device units even when the PNG is downscaled.
+export function tapCoordinates(x: number, y: number, device: Target, frame: Shot): { x: number; y: number } {
+	const { screenWidth, screenHeight } = device;
+	const rotated = (frame.width > frame.height && screenWidth < screenHeight)
+		|| (frame.width < frame.height && screenWidth > screenHeight);
+	const width = rotated ? screenHeight : screenWidth;
+	const height = rotated ? screenWidth : screenHeight;
+
+	return {
+		x: Math.max(0, Math.min(width - 1, Math.round(x * width))),
+		y: Math.max(0, Math.min(height - 1, Math.round(y * height))),
+	};
 }
