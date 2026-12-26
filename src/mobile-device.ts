@@ -171,45 +171,46 @@ export class MobileDevice implements Robot {
 		}
 	}
 
+	private getDeviceInfo(): DeviceInfoResponse["data"]["device"] {
+		return this.runJsonCommand<DeviceInfoResponse>(["device", "info"]).data.device;
+	}
+
 	public async getScreenSize(): Promise<ScreenSize> {
-		const response = this.runJsonCommand<DeviceInfoResponse>(["device", "info"]);
-		if (response.data.device.screenSize) {
-			return response.data.device.screenSize;
-		}
-		return { width: 0, height: 0, scale: 1.0 };
+		return this.getDeviceInfo().screenSize ?? { width: 0, height: 0, scale: 1.0 };
 	}
 
 	public async swipe(direction: SwipeDirection): Promise<void> {
-		const screenSize = await this.getScreenSize();
-		const centerX = Math.floor(screenSize.width / 2);
-		const centerY = Math.floor(screenSize.height / 2);
-		const distance = 400; // Default distance in pixels
+		const { platform, type, screenSize } = this.getDeviceInfo();
+		let { width, height } = screenSize ?? { width: 0, height: 0 };
 
-		let startX = centerX;
-		let startY = centerY;
-		let endX = centerX;
-		let endY = centerY;
-
-		switch (direction) {
-			case "up":
-				startY = centerY + distance / 2;
-				endY = centerY - distance / 2;
-				break;
-			case "down":
-				startY = centerY - distance / 2;
-				endY = centerY + distance / 2;
-				break;
-			case "left":
-				startX = centerX + distance / 2;
-				endX = centerX - distance / 2;
-				break;
-			case "right":
-				startX = centerX - distance / 2;
-				endX = centerX + distance / 2;
-				break;
+		// Physical iOS devices report the panel size via lockdown, even when
+		// the foreground app is rotated. DeviceKit swipes use the app's axes.
+		if (platform === "ios" && type === "real" && width > 0 && height > 0 && width !== height) {
+			const orientation = await this.getOrientation();
+			if (orientation !== "portrait" && orientation !== "landscape") {
+				throw new ActionableError("Cannot determine the screen orientation for a centered swipe");
+			}
+			if ((orientation === "landscape") !== (width > height)) {
+				[width, height] = [height, width];
+			}
 		}
 
-		this.runCommand(["io", "swipe", `${startX},${startY},${endX},${endY}`]);
+		const horizontal = direction === "left" || direction === "right";
+		const span = horizontal ? width : height;
+		const cross = horizontal ? height : width;
+		if (!(span >= 2 && cross >= 1)) {
+			throw new ActionableError("Cannot determine a usable screen size for a centered swipe");
+		}
+
+		// Keep the 400-unit swipe where it fits. On smaller screens use the
+		// same 20% and 80% positions as the legacy Android robot.
+		const center = Math.floor(span / 2);
+		const low = span > 400 ? center - 200 : Math.floor(span * 0.2);
+		const high = span > 400 ? center + 200 : Math.floor(span * 0.8);
+		const [start, end] = direction === "left" || direction === "up" ? [high, low] : [low, high];
+		const middle = Math.floor(cross / 2);
+		const coordinates = horizontal ? [start, middle, end, middle] : [middle, start, middle, end];
+		this.runCommand(["io", "swipe", coordinates.join(",")]);
 	}
 
 	public async swipeFromCoordinate(x: number, y: number, direction: SwipeDirection, distance?: number): Promise<void> {
