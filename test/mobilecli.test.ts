@@ -93,7 +93,7 @@ test.describe("mobilecli", () => {
 					expect(new Mobilecli().getVersion()).toMatch(/^\d+\.\d+\.\d+/);
 				});
 			} finally {
-				rmSync(root, { recursive: true, force: true });
+				rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 			}
 		});
 
