@@ -1448,8 +1448,8 @@ export const createMcpServer = (): McpServer => {
 		paramsSchema: {
 			milliseconds: z.coerce.number().int().min(1).max(MAX_BATCH_DELAY_MS).describe("How long to wait, in milliseconds"),
 		},
-		callback: async ({ milliseconds }) => {
-			await sleep(milliseconds);
+		callback: async ({ milliseconds }, _telemetry, signal) => {
+			await sleep(milliseconds, undefined, { signal });
 			return `Waited ${milliseconds}ms`;
 		},
 	});
