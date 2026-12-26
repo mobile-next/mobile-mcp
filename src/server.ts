@@ -9,14 +9,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { trace } from "./logger";
 import { AndroidRobot, AndroidDeviceManager } from "./android";
-import { ActionableError, Dimensions, GesturePoint, Robot, ScreenshotOptions } from "./robot";
+import { ActionableError, BrowserTab, Dimensions, GesturePoint, Robot, ScreenshotOptions, TabNavigation } from "./robot";
 import { IosManager, IosRobot } from "./ios";
 import { PNG } from "./png";
 import { getJpegDimensions } from "./jpeg";
 import { describeCoordinateMapping } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { MobileDevice } from "./mobile-device";
-import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishRecording } from "./utils";
+import { validateOutputPath, validateFileExtension, validateWebUrl, writeOutputFile, createPrivateOutputPath, finishRecording } from "./utils";
 import { formatElements } from "./format-elements";
 import { shouldSendEvent } from "./telemetry-quota";
 
@@ -37,6 +37,7 @@ const ALLOWED_RECORDING_EXTENSIONS = [".mp4"];
 const isTelemetryDisabled = (): boolean => !!process.env.MOBILEMCP_DISABLE_TELEMETRY || process.env.DO_NOT_TRACK === "1";
 const ALLOWED_APP_EXTENSIONS = [".apk", ".ipa", ".zip", ".app"];
 const LOGIN_PROMPT_TIMEOUT_MS = 15000;
+const NO_BROWSER_HINT = "Safari (iOS) or Chrome (Android) must be in the foreground, use mobile_open_url to open a page";
 const NO_LOCAL_DEVICES_HINT =
 	"No local device, simulator or emulator is available. Real devices are available from the remote cloud fleet, which has a free tier. " +
 	"Tell the user, and ask whether they want to use one. If they agree, call mobile_list_remote_devices.";
@@ -129,6 +130,24 @@ const imagesOf = (response: string | ToolContent[]): ToolContent[] => {
 	}
 
 	return response.filter(block => block.type === "image");
+};
+
+// one line per tab, the ones on screen first
+const formatBrowserTabs = (tabs: BrowserTab[]): string => {
+	const visibleFirst = [...tabs.filter(tab => tab.isVisible), ...tabs.filter(tab => !tab.isVisible)];
+	return visibleFirst.map(tab => `tab=${tab.id}${tab.isVisible ? " visible" : ""} title=${JSON.stringify(tab.title)} url=${tab.url}`).join("\n");
+};
+
+const toTabNavigation = (action: TabNavigation["action"], url: string | undefined): TabNavigation => {
+	if (action !== "goto") {
+		return { action };
+	}
+
+	if (url === undefined) {
+		throw new ActionableError("url is required when action is goto");
+	}
+
+	return { action, url: validateWebUrl(url) };
 };
 
 const toGesturePoint = (ref: string | undefined, x: number | undefined, y: number | undefined): GesturePoint | undefined => {
@@ -945,15 +964,62 @@ export const createMcpServer = (): McpServer => {
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, url }) => {
-			const allowUnsafeUrls = process.env.MOBILEMCP_ALLOW_UNSAFE_URLS === "1";
-			const normalizedUrl = withLowercaseScheme(url);
-			if (!allowUnsafeUrls && !normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
-				throw new ActionableError("Only http:// and https:// URLs are allowed. Set MOBILEMCP_ALLOW_UNSAFE_URLS=1 to allow other URL schemes.");
-			}
-
+			const normalizedUrl = validateWebUrl(url);
 			const robot = getRobotFromDevice(device);
 			await robot.openUrl(normalizedUrl);
 			return `Opened URL: ${url}`;
+		}
+	);
+
+	tool(
+		"mobile_browser_list_tabs",
+		"List Browser Tabs",
+		"List the open tabs of the browser in the foreground, Safari on iOS or Chrome on Android. Only a tab marked visible responds to the other browser tools, the browser suspends the rest. To tap or type in the page, use mobile_list_elements_on_screen, which lists the page's elements too. Not supported on remote devices.",
+		{
+			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
+		},
+		{ readOnlyHint: true, openWorldHint: true },
+		async ({ device }) => {
+			const robot = getRobotFromDevice(device);
+			if (!robot.listBrowserTabs) {
+				throw new ActionableError("Browser tools are not supported in legacy robot mode");
+			}
+
+			let tabs: BrowserTab[];
+			try {
+				tabs = await robot.listBrowserTabs();
+			} catch (error: unknown) {
+				throw new ActionableError(`${NO_BROWSER_HINT}. mobilecli reported: ${error instanceof Error ? error.message : error}`);
+			}
+
+			if (tabs.length === 0) {
+				throw new ActionableError(`No browser tabs found. ${NO_BROWSER_HINT}`);
+			}
+
+			return formatBrowserTabs(tabs);
+		}
+	);
+
+	tool(
+		"mobile_browser_navigate",
+		"Navigate Browser Tab",
+		"Go to a URL, go back, go forward or reload in an open browser tab, and wait for the page to load. Returns the URL and title of the page. Unlike mobile_open_url, it does not open a new tab.",
+		{
+			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
+			tab: z.string().describe("The id of a visible tab from mobile_browser_list_tabs"),
+			action: z.enum(["goto", "back", "forward", "reload"]).describe("What to do in the tab"),
+			url: z.string().optional().describe("The URL to go to, starting with http:// or https://. Required when action is goto"),
+		},
+		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+		async ({ device, tab, action, url }) => {
+			const navigation = toTabNavigation(action, url);
+			const robot = getRobotFromDevice(device);
+			if (!robot.navigateBrowserTab) {
+				throw new ActionableError("Browser tools are not supported in legacy robot mode");
+			}
+
+			const page = await robot.navigateBrowserTab(tab, navigation);
+			return `Page is now title=${JSON.stringify(page.title)} url=${page.url}`;
 		}
 	);
 
