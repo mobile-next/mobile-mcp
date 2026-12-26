@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 
 import * as xml from "fast-xml-parser";
 
-import { ActionableError, Button, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
+import { ActionableError, Button, Dimensions, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
+import { orientLike } from "./coordinate-mapping";
 import { validatePackageName, validateLocale, rejectLaunchArgumentsAndEnvironment } from "./utils";
 
 export interface AndroidDevice {
@@ -309,6 +310,43 @@ export class AndroidRobot implements Robot {
 		}
 
 		return null;
+	}
+
+	// Older screencap versions include the margins around an overridden display.
+	// Return undefined for a logical PNG and null if the physical frame is unknown.
+	public getScreenshotViewport(png: Dimensions, reported: Dimensions): ScreenElementRect | null | undefined {
+		const screen = orientLike(reported, png);
+		if (png.width === screen.width && png.height === screen.height) {
+			return undefined;
+		}
+
+		let dump: string;
+		try {
+			dump = this.silentAdb("shell", "dumpsys", "display").toString();
+		} catch {
+			return null;
+		}
+
+		const viewport = dump.match(/mDefaultViewport=DisplayViewport\{[^}]*\}|DisplayViewport\{type=INTERNAL,[^}]*\}/)?.[0];
+		if (!viewport || !/\bvalid=true\b/.test(viewport) || !/\bdisplayId=0\b/.test(viewport) || viewport.includes("isActive=false")) {
+			return null;
+		}
+
+		const device = viewport.match(/deviceWidth=(\d+), deviceHeight=(\d+)/);
+		const logical = viewport.match(/logicalFrame=Rect\(0, 0 - (\d+), (\d+)\)/);
+		const frame = viewport.match(/physicalFrame=Rect\((\d+), (\d+) - (\d+), (\d+)\)/);
+		if (!device || !logical || !frame
+			|| Number(device[1]) !== png.width || Number(device[2]) !== png.height
+			|| Number(logical[1]) !== screen.width || Number(logical[2]) !== screen.height) {
+			return null;
+		}
+
+		const [x, y, right, bottom] = frame.slice(1).map(Number);
+		if (right <= x || bottom <= y || right > png.width || bottom > png.height) {
+			return null;
+		}
+
+		return { x, y, width: right - x, height: bottom - y };
 	}
 
 	public async getScreenshot(): Promise<Buffer> {

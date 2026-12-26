@@ -1,4 +1,4 @@
-import { ClipRegion, Dimensions } from "./robot";
+import { ClipRegion, Dimensions, ScreenElementRect } from "./robot";
 
 const RATIO_DECIMALS = 3;
 
@@ -14,7 +14,7 @@ const isLandscape = (size: Dimensions): boolean => size.width > size.height;
  * a landscape app is in front. Taps land in the current rotation's coordinates,
  * so when the two disagree the screen size is turned to match the screenshot.
  */
-const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensions => {
+export const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensions => {
 	if (isLandscape(screen) === isLandscape(screenshot)) {
 		return screen;
 	}
@@ -31,10 +31,13 @@ const orientLike = (screen: Dimensions, screenshot: Dimensions): Dimensions => {
  * When the screenshot was clipped to a region, the region's offset is added on
  * top of the scaling.
  *
+ * A physical Android PNG may have margins. Its viewport gives the pixels
+ * occupied by the logical display, before conversion to tap coordinates.
+ *
  * Returns null when a size it needs is unknown, in which case no instruction
  * is better than a wrong one.
  */
-export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen: Dimensions, clip?: ClipRegion): string | null => {
+export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen: Dimensions, clip?: ClipRegion, viewport?: ScreenElementRect | null): string | null => {
 	if (!isPositive(screenshot)) {
 		return null;
 	}
@@ -47,7 +50,7 @@ export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen
 		return `Screenshot is ${screenshot.width}x${screenshot.height} and shows the screen region at ${clip.x},${clip.y} sized ${clip.width}x${clip.height}. To tap something you see in this screenshot, multiply its x by ${clipX} and add ${clip.x}, multiply its y by ${clipY} and add ${clip.y}.`;
 	}
 
-	if (!isPositive(reportedScreen)) {
+	if (viewport === null || !isPositive(reportedScreen)) {
 		return null;
 	}
 
@@ -55,6 +58,12 @@ export const describeCoordinateMapping = (screenshot: Dimensions, reportedScreen
 
 	if (screenshot.width === screen.width && screenshot.height === screen.height) {
 		return `Screenshot is ${screenshot.width}x${screenshot.height} and its coordinates match the screen.`;
+	}
+
+	if (viewport && (viewport.width !== screenshot.width || viewport.height !== screenshot.height)) {
+		const x = formatRatio(screen.width / viewport.width);
+		const y = formatRatio(screen.height / viewport.height);
+		return `Screenshot is ${screenshot.width}x${screenshot.height}. Screen coordinates are ${screen.width}x${screen.height}. To tap inside the display, subtract ${viewport.x} from x and ${viewport.y} from y, then multiply x by ${x} and y by ${y}.`;
 	}
 
 	const x = formatRatio(screen.width / screenshot.width);
