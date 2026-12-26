@@ -364,7 +364,7 @@ export const createMcpServer = (): McpServer => {
 						agentVerifiedSimulators.add(deviceId);
 					}
 
-					return new MobileDevice(deviceId);
+					return new MobileDevice(deviceId, device.platform);
 				}
 			}
 		}
@@ -748,7 +748,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_get_screen_size",
 		"Get Screen Size",
-		"Get the screen size of the mobile device in pixels",
+		"Get the reported screen size in Android pixels or iOS points. The device may report its natural orientation even when rotated. For taps, use the coordinate mapping from mobile_take_screenshot.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you.")
 		},
@@ -756,7 +756,8 @@ export const createMcpServer = (): McpServer => {
 		async ({ device }) => {
 			const robot = getRobotFromDevice(device);
 			const screenSize = await robot.getScreenSize();
-			return `Screen size is ${screenSize.width}x${screenSize.height} pixels`;
+			const ios = robot instanceof IosRobot || (robot instanceof MobileDevice && robot.platform === "ios");
+			return `Screen size is ${screenSize.width}x${screenSize.height} ${ios ? "points" : "pixels"}`;
 		}
 	);
 
