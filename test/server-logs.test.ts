@@ -9,7 +9,7 @@ import { createMcpServer } from "../src/server";
 
 const device = "emulator-5554";
 
-async function withLogClient(run: (client: Client, commands: string[]) => Promise<void>) {
+async function withLogClient(run: (client: Client, commands: string[], stops: Set<Promise<unknown>>) => Promise<void>) {
 	const { executeCommand, spawnCommand } = Mobilecli.prototype;
 	const getLogs = MobileDevice.prototype.getLogs;
 	const env = process.env;
@@ -23,9 +23,10 @@ async function withLogClient(run: (client: Client, commands: string[]) => Promis
 			return args[0] === "--version" ? "mobilecli version 1.0.29"
 				: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 		};
-		await createMcpServer().connect(serverTransport);
+		const stops = new Set<Promise<unknown>>();
+		await createMcpServer(stops).connect(serverTransport);
 		await client.connect(clientTransport);
-		await run(client, commands);
+		await run(client, commands, stops);
 	} finally {
 		MobileDevice.prototype.getLogs = getLogs;
 		Mobilecli.prototype.executeCommand = executeCommand;
@@ -113,8 +114,9 @@ function mockRecorder() {
 }
 
 test("cancelling log capture also stops a recording started by the same batch", async ({}, testInfo) => {
-	await withLogClient(async client => {
+	await withLogClient(async (client, _commands, stops) => {
 		const recorder = mockRecorder();
+		recorder.kill = () => { recorder.killed = true; };
 		const output = testInfo.outputPath("capture.mp4");
 		Mobilecli.prototype.spawnCommand = args => {
 			writeFileSync(args[args.indexOf("--output") + 1], video);
@@ -128,7 +130,6 @@ test("cancelling log capture also stops a recording started by the same batch", 
 
 		const controller = new AbortController();
 		const collecting = once(recorder, "collecting");
-		const closed = once(recorder, "close");
 		const call = client.callTool({
 			name: "mobile_batch_commands", arguments: { device, steps: [
 				{ name: "mobile_start_screen_recording", arguments: { output } },
@@ -137,11 +138,17 @@ test("cancelling log capture also stops a recording started by the same batch", 
 			] }
 		}, { signal: controller.signal });
 		await collecting;
+		expect(stops.size).toBe(0);
 		controller.abort();
 		await expect(call).rejects.toThrow();
 		await client.ping();
 		expect(recorder.killed).toBe(true);
-		await closed;
+		const pending = [...stops];
+		recorder.emit("exit", 0);
+		recorder.emit("close", 0);
+		expect(pending).toHaveLength(1);
+		await Promise.allSettled(pending);
+		expect(stops.size).toBe(0);
 		expect(readFileSync(output)).toEqual(video);
 	});
 });

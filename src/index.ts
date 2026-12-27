@@ -15,12 +15,21 @@ const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
 };
 
+// HTTP requests have separate servers, but they all exit with this process.
+const pendingRecordingStops = new Set<Promise<unknown>>();
+const createServer = () => createMcpServer(pendingRecordingStops);
+
 const onShutdown = (closeTransport: () => void) => {
 	const shutdown = () => {
 		closeTransport();
-		// Allow the log reader's one-second SIGKILL fallback to run, but bound
-		// shutdown if another handle stays open. Normal exit flushes coverage.
-		setTimeout(() => process.exit(0), 1500).unref();
+		// Allow the log reader's one-second SIGKILL fallback to run. Cancelling
+		// a batch can also start a recording stop while the transport closes.
+		setTimeout(() => {
+			const exit = () => process.exit(0);
+			// Bound the extra wait if a recorder never finishes pulling its file.
+			setTimeout(exit, 30000).unref();
+			void Promise.allSettled(pendingRecordingStops).then(exit);
+		}, 1500).unref();
 	};
 
 	process.on("SIGINT", shutdown);
@@ -71,7 +80,7 @@ const startHttpServer = async (host: string, port: number) => {
 	// from the same factory — the same per-request model as before.
 	// onerror keeps request-handling and transport failures in the application
 	// log (the SDK otherwise answers HTTP 500 silently).
-	const handler = createMcpHandler(() => createMcpServer(), { onerror: logMcpError });
+	const handler = createMcpHandler(createServer, { onerror: logMcpError });
 	const node = toNodeHandler(handler, { onerror: logMcpError });
 
 	app.post("/mcp", (req: Request, res: Response) => {
@@ -112,7 +121,7 @@ const startStdioServer = async () => {
 		// serving the 2025-era protocol exactly as before. The factory runs
 		// lazily on the first message, so a failing createMcpServer() surfaces
 		// through onerror rather than the catch below.
-		serveStdio(() => createMcpServer(), { onerror: logMcpError });
+		serveStdio(createServer, { onerror: logMcpError });
 
 		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
 		onShutdown(() => process.stdin.destroy());

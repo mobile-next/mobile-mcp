@@ -154,7 +154,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (): McpServer => {
+export const createMcpServer = (pendingRecordingStops = new Set<Promise<unknown>>()): McpServer => {
 
 	const server = new McpServer({
 		name: getServerName(),
@@ -1384,6 +1384,16 @@ export const createMcpServer = (): McpServer => {
 		}
 	);
 
+	const trackRecordingStop = (stop: ToolCallback): ToolCallback => async (...args) => {
+		const pending = stop(...args);
+		pendingRecordingStops.add(pending);
+		try {
+			return await pending;
+		} finally {
+			pendingRecordingStops.delete(pending);
+		}
+	};
+
 	tool(
 		"mobile_stop_screen_recording",
 		"Stop Screen Recording",
@@ -1392,7 +1402,7 @@ export const createMcpServer = (): McpServer => {
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		async ({ device }) => {
+		trackRecordingStop(async ({ device }) => {
 			const recording = activeRecordings.get(device);
 			if (!recording) {
 				throw new ActionableError(`No active recording found for device "${device}". Start a recording first with mobile_start_screen_recording.`);
@@ -1430,7 +1440,7 @@ export const createMcpServer = (): McpServer => {
 			const fileSizeMB = (stats.size / (1024 * 1024)).toFixed(2);
 
 			return `Recording stopped. File: ${outputPath} (${fileSizeMB} MB, ~${durationSeconds}s)`;
-		}
+		})
 	);
 
 	tool(
