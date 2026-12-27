@@ -1436,7 +1436,10 @@ export const createMcpServer = (): McpServer => {
 	// a step that only exists inside a batch: waiting is of no use as a tool call of its own
 	toolCallbacks.set(BATCH_DELAY_STEP, {
 		paramsSchema: {
-			milliseconds: z.coerce.number().int().min(1).max(MAX_BATCH_DELAY_MS).describe("How long to wait, in milliseconds"),
+			milliseconds: z.preprocess(
+				value => typeof value === "string" ? Number(value) : value,
+				z.number().int().min(1).max(MAX_BATCH_DELAY_MS),
+			).describe("How long to wait, in milliseconds"),
 		},
 		callback: async ({ milliseconds }) => {
 			await sleep(milliseconds);

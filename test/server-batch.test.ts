@@ -158,6 +158,21 @@ test("waits for the given time on a delay step", async () => {
 	expect(elapsed).toBeGreaterThanOrEqual(200);
 });
 
+test("invalid delay types fail the step and respect stopOnError", async () => {
+	const client = await createConnectedClient();
+	const wait = (milliseconds: unknown) => ({ name: "delay", arguments: { milliseconds } });
+	for (const value of [true, [80]]) {
+		const steps = [wait(value), wait(" 1 ")];
+		const stopped = await runBatch(client, { device: "nope", steps });
+		expect(stopped).toContain("Step 1 (delay) failed");
+		expect(stopped).not.toContain("Step 2");
+
+		const continued = await runBatch(client, { device: "nope", steps, stopOnError: false });
+		expect(continued).toContain("Step 1 (delay) failed");
+		expect(continued).toContain("Step 2 (delay): Waited 1ms");
+	}
+});
+
 test("fails a delay step that is longer than the allowed maximum", async () => {
 	const client = await createConnectedClient();
 	const text = await runBatch(client, { device: "nope", steps: [{ name: "delay", arguments: { milliseconds: 10001 } }] });
