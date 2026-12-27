@@ -122,6 +122,10 @@ const startStdioServer = async () => {
 
 		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
 		onShutdown(() => process.stdin.destroy());
+		// On client disconnect the SDK aborts in-flight requests only. Recordings
+		// from completed requests can otherwise keep the server alive after EOF.
+		process.stdin.once("end", stopActiveRecordings);
+		process.stdin.once("close", stopActiveRecordings);
 
 		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {
