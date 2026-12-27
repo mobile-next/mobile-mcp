@@ -180,24 +180,40 @@ export function createPrivateOutputPath(filename: string): string {
 	return path.join(dir, filename);
 }
 
+// Windows can deny replacement while another process still has the previous
+// video open. Retry only the rename, so a cross-volume copy runs just once.
+async function renameRecording(from: string, to: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			fs.renameSync(from, to);
+			return;
+		} catch (error: any) {
+			const busy = error.code === "EBUSY" || error.code === "EPERM";
+			if (process.platform !== "win32" || !busy || attempt >= 10 || !fs.lstatSync(to, { throwIfNoEntry: false })?.isFile()) {
+				throw error;
+			}
+			await sleep(100);
+		}
+	}
+}
+
 // rename replaces a symlink at `to` instead of following it. Across filesystems
 // rename fails with EXDEV, so copy next to `to` first (COPYFILE_EXCL refuses an
 // existing path) and rename that over `to`, keeping `to` intact if the copy fails
-export function moveOutputFile(from: string, to: string): void {
+export async function moveOutputFile(from: string, to: string): Promise<void> {
 	try {
-		fs.renameSync(from, to);
+		await renameRecording(from, to);
 		return;
 	} catch (error: any) {
 		if (error.code !== "EXDEV") {
 			throw error;
 		}
-
 	}
 
 	const partial = partialPathFor(to);
 	try {
 		fs.copyFileSync(from, partial, fs.constants.COPYFILE_EXCL);
-		fs.renameSync(partial, to);
+		await renameRecording(partial, to);
 	} catch (error) {
 		fs.rmSync(partial, { force: true });
 		throw error;
@@ -300,7 +316,7 @@ export async function finishCliRecording(
 
 // moves a finished recording from its private directory to the requested
 // output; returns an error message when that fails, so stop can report it
-export function finishRecording(recordingPath: string, outputPath: string): string | undefined {
+export async function finishRecording(recordingPath: string, outputPath: string): Promise<string | undefined> {
 	if (!fs.existsSync(recordingPath)) {
 		return "mobilecli did not produce a recording";
 	}
@@ -310,7 +326,7 @@ export function finishRecording(recordingPath: string, outputPath: string): stri
 	}
 
 	try {
-		moveOutputFile(recordingPath, validateOutputPath(outputPath));
+		await moveOutputFile(recordingPath, validateOutputPath(outputPath));
 	} catch (error: any) {
 		// Only report a saved recording once the writer has finished.
 		return fs.existsSync(recordingPath) ? `${error.message}. The recording is at "${recordingPath}"` : error.message;

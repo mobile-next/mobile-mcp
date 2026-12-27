@@ -395,7 +395,7 @@ test.describe("utils", () => {
 
 		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
 
-		test("should not move a recording through a symlink planted at the output path", () => {
+		test("should not move a recording through a symlink planted at the output path", async () => {
 			const victim = uniqueTempPath("victim.txt");
 			const recording = uniqueTempPath("recording.mp4");
 			const output = uniqueTempPath("output.mp4");
@@ -403,7 +403,7 @@ test.describe("utils", () => {
 			fs.writeFileSync(recording, "VIDEO");
 			fs.symlinkSync(victim, output);
 			try {
-				moveOutputFile(recording, output);
+				await moveOutputFile(recording, output);
 
 				expect(fs.readFileSync(victim, "utf8")).toBe("ORIGINAL");
 				expect(fs.lstatSync(output).isSymbolicLink()).toBe(false);
@@ -415,12 +415,12 @@ test.describe("utils", () => {
 			}
 		});
 
-		test("should move a recording to a new output path", () => {
+		test("should move a recording to a new output path", async () => {
 			const recording = uniqueTempPath("recording.mp4");
 			const output = uniqueTempPath("output.mp4");
 			fs.writeFileSync(recording, "VIDEO");
 			try {
-				moveOutputFile(recording, output);
+				await moveOutputFile(recording, output);
 
 				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
 				expect(fs.existsSync(recording)).toBe(false);
@@ -443,6 +443,42 @@ test.describe("utils", () => {
 		const stopped = { waitForWriter: true, exitCode: null };
 		const movie = box("moov", "index");
 		const media = box("mdat", "video");
+
+		for (const acrossVolumes of [false, true]) {
+			test(`a briefly locked Windows destination can be replaced ${acrossVolumes ? "across volumes" : "on the same volume"}`, async () => {
+				test.skip(process.platform !== "win32", "Windows sharing violations");
+				const recording = createPrivateOutputPath("recording.mp4");
+				const output = uniqueTempPath("existing.mp4");
+				const video = Buffer.concat([movie, media]);
+				fs.writeFileSync(recording, video);
+				fs.writeFileSync(output, "OLD");
+				const rename = fs.renameSync;
+				const attempts: string[] = [];
+				try {
+					fs.renameSync = (from, to) => {
+						if (to === output) {
+							if (acrossVolumes && from === recording) {
+								throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+							}
+							attempts.push(String(from));
+							expect(fs.readFileSync(output, "utf8")).toBe("OLD");
+							if (attempts.length === 1) {
+								throw Object.assign(new Error("sharing violation"), { code: acrossVolumes ? "EBUSY" : "EPERM" });
+							}
+						}
+						rename(from, to);
+					};
+					expect(await finishCliRecording(recording, output, stopped)).toBeUndefined();
+					expect(attempts).toHaveLength(2);
+					expect(attempts[1]).toBe(attempts[0]);
+					expect(fs.readFileSync(output)).toEqual(video);
+				} finally {
+					fs.renameSync = rename;
+					fs.rmSync(output, { force: true });
+					fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+				}
+			});
+		}
 
 		test("a time-limited recording only replaces the previous output after a successful exit with a complete file", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
@@ -570,7 +606,7 @@ test.describe("utils", () => {
 
 		// rename fails with EXDEV when the private directory and the output live on
 		// different filesystems; simulate that and a copy that fails halfway
-		const whileRenameCrossesFilesystemsAndCopyFails = (check: () => void) => {
+		const whileRenameCrossesFilesystemsAndCopyFails = async (check: () => Promise<void>) => {
 			const originalRename = fs.renameSync;
 			const originalCopy = fs.copyFileSync;
 			fs.renameSync = () => {
@@ -580,31 +616,31 @@ test.describe("utils", () => {
 				throw new Error("disk full");
 			};
 			try {
-				check();
+				await check();
 			} finally {
 				fs.renameSync = originalRename;
 				fs.copyFileSync = originalCopy;
 			}
 		};
 
-		test("should report a failure when mobilecli never created the recording", () => {
+		test("should report a failure when mobilecli never created the recording", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const output = uniqueTempPath("previous.mp4");
 			fs.writeFileSync(output, "PREVIOUS RECORDING");
 			try {
-				expect(finishRecording(recording, output)).toBeDefined();
+				expect(await finishRecording(recording, output)).toBeDefined();
 			} finally {
 				fs.rmSync(output, { force: true });
 				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
 			}
 		});
 
-		test("should remove the private directory after moving the recording", () => {
+		test("should remove the private directory after moving the recording", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const output = uniqueTempPath("output.mp4");
 			fs.writeFileSync(recording, "VIDEO");
 			try {
-				expect(finishRecording(recording, output)).toBeUndefined();
+				expect(await finishRecording(recording, output)).toBeUndefined();
 				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
 				expect(fs.existsSync(path.dirname(recording))).toBe(false);
 			} finally {
@@ -613,14 +649,14 @@ test.describe("utils", () => {
 			}
 		});
 
-		test("a nonempty temporary directory does not invalidate a saved recording", () => {
+		test("a nonempty temporary directory does not invalidate a saved recording", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const sibling = path.join(path.dirname(recording), "other.txt");
 			const output = uniqueTempPath("output.mp4");
 			try {
 				fs.writeFileSync(recording, "VIDEO");
 				fs.writeFileSync(sibling, "KEEP");
-				expect(finishRecording(recording, output)).toBeUndefined();
+				expect(await finishRecording(recording, output)).toBeUndefined();
 				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
 				expect(fs.readFileSync(sibling, "utf8")).toBe("KEEP");
 			} finally {
@@ -629,7 +665,7 @@ test.describe("utils", () => {
 			}
 		});
 
-		test("a busy temporary copy does not invalidate a recording saved across filesystems", () => {
+		test("a busy temporary copy does not invalidate a recording saved across filesystems", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const output = uniqueTempPath("existing.mp4");
 			fs.writeFileSync(recording, "VIDEO");
@@ -649,7 +685,7 @@ test.describe("utils", () => {
 					}
 					remove(file, options);
 				};
-				expect(finishRecording(recording, output)).toBeUndefined();
+				expect(await finishRecording(recording, output)).toBeUndefined();
 				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
 				expect(fs.readFileSync(recording, "utf8")).toBe("VIDEO");
 			} finally {
@@ -660,14 +696,14 @@ test.describe("utils", () => {
 			}
 		});
 
-		test("should keep the existing output when a cross-filesystem copy fails", () => {
+		test("should keep the existing output when a cross-filesystem copy fails", async () => {
 			const recording = uniqueTempPath("recording.mp4");
 			const output = uniqueTempPath("existing.mp4");
 			fs.writeFileSync(recording, "VIDEO");
 			fs.writeFileSync(output, "EXISTING");
 			try {
-				whileRenameCrossesFilesystemsAndCopyFails(() => {
-					expect(() => moveOutputFile(recording, output)).toThrow();
+				await whileRenameCrossesFilesystemsAndCopyFails(async () => {
+					await expect(moveOutputFile(recording, output)).rejects.toThrow("disk full");
 				});
 				expect(fs.readFileSync(output, "utf8")).toBe("EXISTING");
 				expect(fs.readFileSync(recording, "utf8")).toBe("VIDEO");
