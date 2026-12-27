@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { shouldSendEvent } from "../src/telemetry-quota";
@@ -8,10 +7,7 @@ import { shouldSendEvent } from "../src/telemetry-quota";
 const MONDAY = new Date("2026-11-02T10:00:00Z");
 const TUESDAY = new Date("2026-11-03T10:00:00Z");
 
-const freshQuotaFile = (): string => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "telemetry-quota-"));
-	return path.join(dir, "nested", "telemetry.json");
-};
+const freshQuotaFile = (): string => test.info().outputPath("nested", "telemetry.json");
 
 const countSentEvents = (event: string, toolName: string | undefined, attempts: number, statePath: string, now: Date): number => {
 	let sent = 0;
@@ -74,7 +70,7 @@ test("a quota file with an invalid count starts a fresh day", () => {
 
 test("a planted link is replaced, not written through", () => {
 	const quotaFile = freshQuotaFile();
-	const victim = path.join(path.dirname(path.dirname(quotaFile)), "victim.txt");
+	const victim = test.info().outputPath("victim.txt");
 	fs.writeFileSync(victim, "untouched");
 	fs.mkdirSync(path.dirname(quotaFile), { recursive: true });
 	try {
