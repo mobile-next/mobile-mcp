@@ -14,6 +14,7 @@ export interface AndroidDevice {
 
 interface UiAutomatorXmlNode {
 	node: UiAutomatorXmlNode[];
+	package?: string;
 	class?: string;
 	text?: string;
 	bounds?: string;
@@ -27,6 +28,7 @@ interface UiAutomatorXmlNode {
 
 interface UiAutomatorWindow {
 	active?: string;
+	layer?: string;
 	type?: string;
 	hierarchy?: { node?: UiAutomatorXmlNode };
 	window?: UiAutomatorWindow[];
@@ -69,17 +71,25 @@ const parseWindowRoots = (output: string): UiAutomatorXmlNode[] => {
 		return [dump.hierarchy.node];
 	}
 
-	const windows = dump.displays?.display?.flatMap(display => display.window ?? []) ?? [];
-	const active = windows.filter(window => window.active === "true");
-	if (active.length !== 1 || !active[0].hierarchy?.node) {
+	const displays = dump.displays?.display?.map(display => display.window ?? []) ?? [];
+	const active = displays.flat().filter(window => window.active === "true");
+	const current = active[0];
+	if (active.length !== 1 || !current.hierarchy?.node) {
 		return [];
 	}
 
-	// Attached windows also appear at the top level. Only follow the
-	// active window's children so each popup is listed once.
-	const popups = (active[0].window ?? []).flatMap(child =>
+	// Prefer explicit children: attached windows also appear at the top level.
+	let children = current.window ?? [];
+	const root = current.hierarchy.node;
+	if (!children.length && current.type === "TYPE_APPLICATION" && root.package && current.layer) {
+		// A focused menu can hide its parent from the dump, leaving a non-focusable
+		// submenu as a sibling. Only include windows above it in the same app and display.
+		const siblings = displays.find(windows => windows.includes(current)) ?? [];
+		children = siblings.filter(window => window.hierarchy?.node?.package === root.package && Number(window.layer) > Number(current.layer));
+	}
+	const popups = children.flatMap(child =>
 		child.type === "TYPE_APPLICATION" && child.hierarchy?.node ? [child.hierarchy.node] : []);
-	return [...popups, active[0].hierarchy.node];
+	return [...popups, root];
 };
 
 const getAdbPath = (): string => {

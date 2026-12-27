@@ -64,6 +64,43 @@ test("a focused popup stays the only root even if it also occurs under the inact
 	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Continue"]);
 });
 
+const menuWindow = (text: string, layer: string, pkg = "app", type = "TYPE_APPLICATION", children = "") =>
+	`<window type="${type}" active="${text === "Menu"}" layer="${layer}">${children}` +
+	`<hierarchy><node package="${pkg}" text="${text}" bounds="[150,520][450,660]" /></hierarchy></window>`;
+
+test("a focused menu can have a non-focusable submenu above it with no parent window in the dump", async () => {
+	const windows = [
+		menuWindow("System", "14", "app", "TYPE_SYSTEM"),
+		menuWindow("Other app", "13", "other"),
+		menuWindow("Submenu", "10"),
+		menuWindow("Menu", "9"),
+		menuWindow("Background", "8"),
+	].join("");
+	const otherDisplay = `<display id="2">${menuWindow("Other display", "11")}</display>`;
+	const { robot } = robotWithDumps(display(windows).replace("</displays>", otherDisplay + "</displays>"));
+	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Submenu", "Menu"]);
+});
+
+test("does not infer siblings without a package or layer, or above an active system window", async () => {
+	const sibling = menuWindow("Submenu", "1");
+	for (const windows of [
+		sibling + menuWindow("Menu", ""),
+		menuWindow("Submenu", "") + menuWindow("Menu", "0"),
+		menuWindow("Submenu", "1", "") + menuWindow("Menu", "0", ""),
+		sibling + menuWindow("Menu", "0", "app", "TYPE_SYSTEM"),
+	]) {
+		const { robot } = robotWithDumps(display(windows));
+		expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Menu"]);
+	}
+});
+
+test("a submenu listed as both a sibling and a child appears once", async () => {
+	const sibling = menuWindow("Submenu", "1");
+	const menu = menuWindow("Menu", "0", "app", "TYPE_APPLICATION", sibling);
+	const { robot } = robotWithDumps(display(sibling + menu));
+	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Submenu", "Menu"]);
+});
+
 test("accepts a single hierarchy when the device ignores --windows", async () => {
 	const { robot, calls } = robotWithDumps(node("Older Android"));
 	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Older Android"]);
