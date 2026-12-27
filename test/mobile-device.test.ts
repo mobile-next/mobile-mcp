@@ -90,6 +90,20 @@ test.describe("MobileDevice", () => {
 			});
 		}
 
+		test("reports the foreground size for swipes without changing the device screen size", async () => {
+			const screenSize = { width: 393, height: 852, scale: 3 };
+			const info = { platform: "ios", type: "real", screenSize };
+			const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: info, orientation: "landscape" } }));
+
+			expect(await device.getSwipeScreenSize()).toEqual({ width: 852, height: 393, scale: 3 });
+			expect(await device.getScreenSize()).toEqual(screenSize);
+			expect(calls).toEqual([
+				["device", "info", "--device", "test-device"],
+				["device", "orientation", "get", "--device", "test-device"],
+				["device", "info", "--device", "test-device"],
+			]);
+		});
+
 		test("does not send a gesture when the iOS orientation is unknown", async () => {
 			const info = { platform: "ios", type: "real", screenSize: { width: 393, height: 852 } };
 			const { device, calls } = createMockMobileDevice(JSON.stringify({ data: { device: info } }));

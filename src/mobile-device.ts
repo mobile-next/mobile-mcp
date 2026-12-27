@@ -179,7 +179,7 @@ export class MobileDevice implements Robot {
 		return this.getDeviceInfo().screenSize ?? { width: 0, height: 0, scale: 1.0 };
 	}
 
-	public async swipe(direction: SwipeDirection): Promise<void> {
+	public async getSwipeScreenSize(): Promise<ScreenSize> {
 		const { platform, type, screenSize } = this.getDeviceInfo();
 		let { width, height } = screenSize ?? { width: 0, height: 0 };
 
@@ -195,6 +195,11 @@ export class MobileDevice implements Robot {
 			}
 		}
 
+		return { width, height, scale: screenSize?.scale ?? 1.0 };
+	}
+
+	public async swipe(direction: SwipeDirection): Promise<void> {
+		const { width, height } = await this.getSwipeScreenSize();
 		const horizontal = direction === "left" || direction === "right";
 		const span = horizontal ? width : height;
 		const cross = horizontal ? height : width;
