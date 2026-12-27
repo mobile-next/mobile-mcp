@@ -68,6 +68,29 @@ const menuWindow = (text: string, layer: string, pkg = "app", type = "TYPE_APPLI
 	`<window type="${type}" active="${text === "Menu"}" layer="${layer}">${children}` +
 	`<hierarchy><node package="${pkg}" text="${text}" bounds="[150,520][450,660]" /></hierarchy></window>`;
 
+test("lists the frontmost popup first when multiple buttons occupy the same bounds", async () => {
+	const lower = menuWindow("Submenu", "9");
+	const upper = menuWindow("Continue", "10");
+	for (const windows of [
+		upper + lower + page(lower + upper),
+		lower + upper + menuWindow("Menu", "8"),
+	]) {
+		const { robot } = robotWithDumps(display(windows));
+		const elements = await robot.getElementsOnScreen();
+		expect(elements.slice(0, 2).map(el => el.text)).toEqual(["Continue", "Submenu"]);
+		expect(elements[0].rect).toEqual(elements[1].rect);
+		expect(elements).toHaveLength(3);
+	}
+});
+
+test("keeps the attached window order when a popup layer is missing or invalid", async () => {
+	for (const layer of ["", "unknown"]) {
+		const children = menuWindow("First", "1") + menuWindow("Second", layer) + menuWindow("Third", "3");
+		const { robot } = robotWithDumps(display(page(children)));
+		expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["First", "Second", "Third", "Background"]);
+	}
+});
+
 test("a focused menu can have a non-focusable submenu above it with no parent window in the dump", async () => {
 	const windows = [
 		menuWindow("System", "14", "app", "TYPE_SYSTEM"),

@@ -87,9 +87,15 @@ const parseWindowRoots = (output: string): UiAutomatorXmlNode[] => {
 		const siblings = displays.find(windows => windows.includes(current)) ?? [];
 		children = siblings.filter(window => window.hierarchy?.node?.package === root.package && Number(window.layer) > Number(current.layer));
 	}
+	// Android can list attached windows back to front, even when they overlap.
+	// Keep dump order if the layers don't establish a reliable order.
 	const popups = children.flatMap(child =>
-		child.type === "TYPE_APPLICATION" && child.hierarchy?.node ? [child.hierarchy.node] : []);
-	return [...popups, root];
+		child.type === "TYPE_APPLICATION" && child.hierarchy?.node
+			? [{ node: child.hierarchy.node, layer: Number(child.layer?.trim() || NaN) }] : []);
+	if (popups.every(popup => Number.isInteger(popup.layer))) {
+		popups.sort((a, b) => b.layer - a.layer);
+	}
+	return [...popups.map(popup => popup.node), root];
 };
 
 const getAdbPath = (): string => {
