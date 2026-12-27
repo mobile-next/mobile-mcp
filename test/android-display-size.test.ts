@@ -139,9 +139,13 @@ test("legacy Android sets the rotation lock relative to the natural display size
 		const robot = new AndroidRobot("emulator");
 		const commands: string[] = [];
 		let angle = "3";
+		let auto = "1";
 		robot.adb = (...args) => {
 			if (args[1].startsWith("settings get")) {
-				return Buffer.from("0\r\n" + angle + "\r\n");
+				return Buffer.from(auto + "\r\n" + angle + "\r\n");
+			}
+			if (args.includes("accelerometer_rotation")) {
+				auto = "0";
 			}
 			if (args.includes("name:s:user_rotation")) {
 				angle = args[args.length - 1].slice(-1);
@@ -150,6 +154,7 @@ test("legacy Android sets the rotation lock relative to the natural display size
 			return Buffer.from(args.join(" ") === "shell wm size" ? size : "");
 		};
 		for (const [orientation, rotation] of [["portrait", portrait], ["landscape", landscape]] as const) {
+			auto = "1";
 			await robot.setOrientation(orientation);
 			expect(commands.splice(0)).toEqual([
 				"shell wm size",
@@ -160,57 +165,72 @@ test("legacy Android sets the rotation lock relative to the natural display size
 	}
 });
 
-test("legacy Android restores only a rotation lock changed by the failed call", async () => {
-	for (const [before, current, restore] of [
-		["1\n3", "0\n3", true],
-		["1\nnull", "0\nnull", true], // No stored angle on a fresh Android 6 device.
-		["0\n3", "0\n3", false],
-		["1\n3", "0\n2", false], // Another change to the angle.
-		["1\n3", "1\n3", false],
-	] as const) {
-		const robot = new AndroidRobot("emulator");
-		const states = [before, current, before];
-		const writes: string[] = [];
-		const denied = new Error("angle refused");
-		robot.adb = (...args) => {
-			if (args[1] === "wm") {
-				return Buffer.from("Physical size: 720x1520");
-			}
-			if (args[1].startsWith("settings get")) {
-				return Buffer.from(states.shift()!);
-			}
-			if (args.includes("name:s:user_rotation")) {
-				throw denied;
-			}
-			writes.push(args[args.length - 1]);
-			return Buffer.alloc(0);
-		};
-		await expect(robot.setOrientation("landscape")).rejects.toBe(denied);
-		expect(writes).toEqual(restore ? ["0", "1"] : ["0"]);
-	}
-});
-
-test("legacy Android does not change settings after an incomplete rotation read", async () => {
+const robotWithLock = (initial: string, onWrite: (write: string, lock: { value: string }) => void) => {
 	const robot = new AndroidRobot("emulator");
-	const calls: string[] = [];
-	robot.adb = (...args) => {
-		calls.push(args.join(" "));
-		return Buffer.from(args[1] === "wm" ? "Physical size: 720x1520" : "1\n");
-	};
-	await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to read");
-	expect(calls).toHaveLength(2);
-});
-
-test("legacy Android checks the angle even if the write exited successfully", async () => {
-	const robot = new AndroidRobot("emulator");
-	const states = ["1\n3", "0\n3", "0\n3", "0\n3"];
+	const writes: string[] = [];
+	const lock = { value: initial };
 	robot.adb = (...args) => {
 		if (args[1] === "wm") {
 			return Buffer.from("Physical size: 720x1520");
 		}
-		return Buffer.from(args[1].startsWith("settings get") ? states.shift()! : "");
+		if (args[1].startsWith("settings get")) {
+			return Buffer.from(lock.value);
+		}
+		const write = args.includes("name:s:user_rotation") ? "angle" : args[args.length - 1];
+		writes.push(write);
+		onWrite(write, lock);
+		return Buffer.alloc(0);
 	};
+	return { robot, writes };
+};
+
+test("legacy Android restores only a rotation lock changed by the failed call", async () => {
+	for (const [before, current, expected] of [
+		["1\n3", "0\n3", ["0", "angle", "1"]],
+		["1\nnull", "0\nnull", ["0", "angle", "1"]], // No stored angle on a fresh Android 6 device.
+		["0\n3", "0\n3", ["angle"]],
+		["1\n3", "0\n2", ["0", "angle"]], // Another change to the angle.
+		["1\n3", "1\n3", ["0", "angle"]],
+	] as const) {
+		const denied = new Error("angle refused");
+		const { robot, writes } = robotWithLock(before, (write, lock) => {
+			if (write === "angle") {
+				lock.value = current;
+				throw denied;
+			}
+			lock.value = write === "0" ? before.replace(/^1/, "0") : before;
+		});
+		await expect(robot.setOrientation("landscape")).rejects.toBe(denied);
+		expect(writes).toEqual(expected);
+	}
+});
+
+test("legacy Android does not change settings after an incomplete rotation read", async () => {
+	const { robot, writes } = robotWithLock("1\n", () => { throw new Error("Unexpected write"); });
+	await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to read");
+	expect(writes).toEqual([]);
+});
+
+test("legacy Android checks the angle even if the write exited successfully", async () => {
+	const { robot, writes } = robotWithLock("1\n3", (_, lock) => { lock.value = "0\n3"; });
 	await expect(robot.setOrientation("landscape")).rejects.toThrow(/rotation lock.*Auto-rotate/);
+	expect(writes).toEqual(["0", "angle", "1"]);
+});
+
+test("legacy Android stops before writing an angle if the switch failed or the angle changed", async () => {
+	for (const state of ["1\n3", "0\n2"]) {
+		const { robot, writes } = robotWithLock("1\n3", (_, lock) => { lock.value = state; });
+		await expect(robot.setOrientation("landscape")).rejects.toThrow(/Auto-rotate/);
+		expect(writes).toEqual(["0"]);
+	}
+});
+
+test("legacy Android writes only settings that need to change", async () => {
+	for (const [before, expected] of [["0\n1", []], ["1\n1", ["0"]], ["0\n3", ["angle"]]] as const) {
+		const { robot, writes } = robotWithLock(before, (_, lock) => { lock.value = "0\n1"; });
+		await robot.setOrientation("landscape");
+		expect(writes).toEqual(expected);
+	}
 });
 
 test("legacy Android leaves the lock alone if it cannot determine the natural size", async () => {

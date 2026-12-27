@@ -534,7 +534,19 @@ export class AndroidRobot implements Robot {
 
 		const before = this.getRotationLock();
 		try {
-			this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+			if (before.auto !== "0") {
+				this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+				const disabled = this.getRotationLock();
+				if (disabled.auto !== "0") {
+					throw new ActionableError("Android did not disable Auto-rotate");
+				}
+				if (disabled.angle !== before.angle) {
+					throw new ActionableError("The rotation angle changed while disabling Auto-rotate");
+				}
+			}
+			if (before.angle === String(value)) {
+				return;
+			}
 			this.adb("shell", "content", "insert", "--uri", "content://settings/system", "--bind", "name:s:user_rotation", "--bind", `value:i:${value}`);
 			const lock = this.getRotationLock();
 			if (lock.auto !== "0" || lock.angle !== String(value)) {
