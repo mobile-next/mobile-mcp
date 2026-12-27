@@ -109,7 +109,7 @@ export class WebDriverAgent {
 
 	public async sendKeys(keys: string) {
 		await this.withinSession(async sessionUrl => {
-			await this.performInput(sessionUrl, "wda/keys", {
+			await this.performAction(sessionUrl, "wda/keys", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -137,7 +137,7 @@ export class WebDriverAgent {
 		}
 
 		await this.withinSession(async sessionUrl => {
-			const response = await this.performInput(sessionUrl, "wda/pressButton", {
+			const response = await this.performAction(sessionUrl, "wda/pressButton", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -151,11 +151,11 @@ export class WebDriverAgent {
 		});
 	}
 
-	private async performInput(sessionUrl: string, path: "actions" | "wda/keys" | "wda/pressButton", options: RequestInit): Promise<Response> {
+	private async performAction(sessionUrl: string, path: "actions" | "wda/keys" | "wda/pressButton" | "orientation" | "url", options: RequestInit): Promise<Response> {
 		const controller = new AbortController();
 		const response = await fetch(`${sessionUrl}/${path}`, { ...options, signal: controller.signal });
 		if (!response.ok) {
-			// The agent already rejected the input. Don't let an incomplete error body delay session cleanup indefinitely.
+			// The agent already rejected the action. Don't let an incomplete error body delay session cleanup indefinitely.
 			const timer = setTimeout(() => controller.abort(), 2000);
 			const text = await response.text().catch(() => "").finally(() => clearTimeout(timer));
 			let message: unknown;
@@ -172,7 +172,7 @@ export class WebDriverAgent {
 
 	public async tap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			await this.performInput(sessionUrl, "actions", {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -198,7 +198,7 @@ export class WebDriverAgent {
 
 	public async doubleTap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			await this.performInput(sessionUrl, "actions", {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -230,7 +230,7 @@ export class WebDriverAgent {
 
 	public async longPress(x: number, y: number, duration: number) {
 		await this.withinSession(async sessionUrl => {
-			await this.performInput(sessionUrl, "actions", {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -306,7 +306,7 @@ export class WebDriverAgent {
 
 	public async openUrl(url: string): Promise<void> {
 		await this.withinSession(async sessionUrl => {
-			await fetch(`${sessionUrl}/url`, {
+			await this.performAction(sessionUrl, "url", {
 				method: "POST",
 				body: JSON.stringify({ url }),
 			});
@@ -355,7 +355,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			await this.performInput(sessionUrl, "actions", {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -410,7 +410,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			await this.performInput(sessionUrl, "actions", {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -441,8 +441,7 @@ export class WebDriverAgent {
 
 	public async setOrientation(orientation: Orientation): Promise<void> {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/orientation`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "orientation", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({

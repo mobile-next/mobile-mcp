@@ -48,6 +48,18 @@ for (const [name, gesture] of Object.entries(gestures)) {
 	});
 }
 
+test("a rejected rotation reports the WebDriver error and closes the session", async () => {
+	mockAgent(() => Response.json({ value: { message: "Unable To Rotate Device" } }, { status: 500 }));
+	await expect(agent.setOrientation("landscape")).rejects.toThrow("WebDriver orientation request failed: 500 Unable To Rotate Device");
+	expect(requests).toEqual(["POST /session", "POST /session/test/orientation", "DELETE /session/test"]);
+});
+
+test("a rejected URL reports the WebDriver error and closes the session", async () => {
+	mockAgent(() => Response.json({ value: { message: "Unable to open URL" } }, { status: 500 }));
+	await expect(agent.openUrl("https://example.org/")).rejects.toThrow("WebDriver url request failed: 500 Unable to open URL");
+	expect(requests).toEqual(["POST /session", "POST /session/test/url", "DELETE /session/test"]);
+});
+
 test("a rejected text request reports the WebDriver error", async () => {
 	mockAgent(() => Response.json({ value: { message: "Keyboard unavailable" } }, { status: 400 }));
 	await expect(agent.sendKeys("draft")).rejects.toThrow(/^WebDriver wda\/keys request failed: 400 Keyboard unavailable$/);
