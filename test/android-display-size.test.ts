@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { AndroidRobot } from "../src/android";
 
-const androidWithDisplay = (displays: string | Error, rotation = 0): AndroidRobot => {
+const androidWithDisplay = (displays: string | Error, rotation = 0, wmSize: string | Error = "Physical size: 1080x2400\nOverride size: 720x1520\n"): AndroidRobot => {
 	const robot = new AndroidRobot("emulator");
 	robot.silentAdb = (...args) => {
 		expect(args).toEqual(["shell", "dumpsys", "window", "displays"]);
@@ -14,7 +14,12 @@ const androidWithDisplay = (displays: string | Error, rotation = 0): AndroidRobo
 		switch (args.join(" ")) {
 			case "shell settings get system user_rotation": return Buffer.from(String(rotation));
 			case "shell wm density": return Buffer.from("Physical density: 320\n");
-			case "shell wm size": return Buffer.from("Physical size: 1080x2400\nOverride size: 720x1520\n");
+			case "shell settings get system accelerometer_rotation": return Buffer.from("0");
+			case "shell wm size":
+				if (wmSize instanceof Error) {
+					throw wmSize;
+				}
+				return Buffer.from(wmSize);
 			default: throw new Error(`Unexpected command: ${args.join(" ")}`);
 		}
 	};
@@ -74,5 +79,41 @@ test("legacy Android maps all four rotation locks when display info is unavailab
 	for (const rotation of [0, 1, 2, 3]) {
 		const robot = androidWithDisplay(new Error("Permission denied"), rotation);
 		expect(await robot.getOrientation()).toBe(rotation % 2 === 0 ? "portrait" : "landscape");
+		const [width, height] = rotation % 2 === 0 ? [720, 1520] : [1520, 720];
+		expect(await robot.getScreenSize()).toEqual({ width, height, scale: 2 });
+	}
+});
+
+test("legacy Android rotates landscape-natural displays relative to their wm size", async () => {
+	for (const rotation of [0, 1, 2, 3]) {
+		const robot = androidWithDisplay("unknown format", rotation, "Physical size: 1280x800\r\n");
+		const [width, height] = rotation % 2 === 0 ? [1280, 800] : [800, 1280];
+		expect(await robot.getOrientation()).toBe(width > height ? "landscape" : "portrait");
+		expect(await robot.getScreenSize()).toEqual({ width, height, scale: 2 });
+	}
+});
+
+test("legacy Android still reports rotation when wm size is unavailable", async () => {
+	for (const size of [new Error("Permission denied"), "unknown size"]) {
+		expect(await androidWithDisplay("", 1, size).getOrientation()).toBe("landscape");
+		expect(await androidWithDisplay("", 2, size).getOrientation()).toBe("portrait");
+	}
+});
+
+test("legacy Android keeps wm size when the saved rotation is stale or unreadable", async () => {
+	for (const autoRotate of [true, false]) {
+		const robot = androidWithDisplay("", 1);
+		const adb = robot.adb;
+		robot.adb = (...args) => {
+			if (args.includes("accelerometer_rotation") && autoRotate) {
+				return Buffer.from("1");
+			}
+			if (args.includes("user_rotation") && !autoRotate) {
+				throw new Error("Permission denied");
+			}
+			return adb(...args);
+		};
+		expect(await robot.getScreenSize()).toEqual({ width: 720, height: 1520, scale: 2 });
+		expect(await robot.getOrientation()).toBe("portrait");
 	}
 });

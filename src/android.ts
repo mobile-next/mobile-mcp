@@ -122,23 +122,44 @@ export class AndroidRobot implements Robot {
 		return undefined;
 	}
 
-	public async getScreenSize(): Promise<ScreenSize> {
-		const screenSize = this.getCurrentDisplaySize() ?? this.adb("shell", "wm", "size")
-			.toString()
-			.split(" ")
-			.pop();
+	private isQuarterTurn(): boolean {
+		const rotation = this.adb("shell", "settings", "get", "system", "user_rotation").toString().trim();
+		return rotation === "1" || rotation === "3";
+	}
 
-		if (!screenSize) {
-			throw new Error("Failed to get screen size");
+	private getDisplayDimensions(): { width: number; height: number } {
+		const current = this.getCurrentDisplaySize();
+		if (current) {
+			const [width, height] = current.split("x").map(Number);
+			return { width, height };
 		}
 
+		// The last size is the override, if present. Both are in the natural orientation.
+		const size = this.adb("shell", "wm", "size").toString().match(/\b([1-9]\d*)x([1-9]\d*)\s*$/);
+		if (!size) {
+			throw new Error("Failed to get screen size");
+		}
+		const width = Number(size[1]);
+		const height = Number(size[2]);
+		try {
+			// With auto-rotation on, user_rotation can be a stale lock preference.
+			if (this.isQuarterTurn() && this.adb("shell", "settings", "get", "system", "accelerometer_rotation").toString().trim() === "0") {
+				return { width: height, height: width };
+			}
+		} catch {
+			// Keep wm size when rotation settings are restricted.
+		}
+		return { width, height };
+	}
+
+	public async getScreenSize(): Promise<ScreenSize> {
+		const { width, height } = this.getDisplayDimensions();
 		const screenDensity = this.adb("shell", "wm", "density")
 			.toString()
 			.split(" ")
 			.pop();
 
 		const scale = screenDensity ? +screenDensity / 160 : 1;
-		const [width, height] = screenSize.split("x").map(Number);
 		return { width, height, scale };
 	}
 
@@ -502,15 +523,13 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async getOrientation(): Promise<Orientation> {
-		// An app can override the user's rotation lock.
-		const size = this.getCurrentDisplaySize();
-		if (size) {
-			const [width, height] = size.split("x").map(Number);
+		try {
+			const { width, height } = this.getDisplayDimensions();
 			return width > height ? "landscape" : "portrait";
+		} catch {
+			// If even wm size is unavailable, assume a portrait-natural device.
+			return this.isQuarterTurn() ? "landscape" : "portrait";
 		}
-
-		const rotation = this.adb("shell", "settings", "get", "system", "user_rotation").toString().trim();
-		return rotation === "0" || rotation === "2" ? "portrait" : "landscape";
 	}
 
 	private async getUiAutomatorDump(): Promise<string> {
