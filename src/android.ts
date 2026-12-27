@@ -517,15 +517,47 @@ export class AndroidRobot implements Robot {
 		await this.tap(x, y);
 	}
 
+	private getRotationLock(): { auto: string; angle: string } {
+		const settings = this.adb("shell", "settings get system accelerometer_rotation; settings get system user_rotation").toString().trim();
+		const match = settings.match(/^([01]|null)\s+([0-3]|null)$/);
+		if (!match) {
+			throw new ActionableError("Failed to read the Android rotation lock");
+		}
+		return { auto: match[1], angle: match[2] };
+	}
+
 	public async setOrientation(orientation: Orientation): Promise<void> {
 		// Rotation 0 means the natural orientation, which can be landscape on tablets.
 		const { width, height } = this.getNaturalDisplaySize();
 		const natural = width > height ? "landscape" : "portrait";
 		const value = orientation === natural ? 0 : 1;
 
-		// disable auto-rotation prior to setting the orientation
-		this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
-		this.adb("shell", "content", "insert", "--uri", "content://settings/system", "--bind", "name:s:user_rotation", "--bind", `value:i:${value}`);
+		const before = this.getRotationLock();
+		try {
+			this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+			this.adb("shell", "content", "insert", "--uri", "content://settings/system", "--bind", "name:s:user_rotation", "--bind", `value:i:${value}`);
+			const lock = this.getRotationLock();
+			if (lock.auto !== "0" || lock.angle !== String(value)) {
+				throw new ActionableError("Android did not apply the requested rotation lock");
+			}
+		} catch (error) {
+			if (before.auto !== "1") {
+				throw error;
+			}
+			// Undo only our first write. A different angle could be a newer user choice.
+			try {
+				const current = this.getRotationLock();
+				if (current.auto === "0" && current.angle === before.angle) {
+					this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "1");
+					if (this.getRotationLock().auto !== "1") {
+						throw new Error("Auto-rotate is still off");
+					}
+				}
+			} catch {
+				throw new ActionableError(`${error instanceof Error ? error.message : error}. Could not confirm that Auto-rotate was restored`);
+			}
+			throw error;
+		}
 	}
 
 	public async getOrientation(): Promise<Orientation> {

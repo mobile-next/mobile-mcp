@@ -138,7 +138,14 @@ test("legacy Android sets the rotation lock relative to the natural display size
 	] as const) {
 		const robot = new AndroidRobot("emulator");
 		const commands: string[] = [];
+		let angle = "3";
 		robot.adb = (...args) => {
+			if (args[1].startsWith("settings get")) {
+				return Buffer.from("0\r\n" + angle + "\r\n");
+			}
+			if (args.includes("name:s:user_rotation")) {
+				angle = args[args.length - 1].slice(-1);
+			}
 			commands.push(args.join(" "));
 			return Buffer.from(args.join(" ") === "shell wm size" ? size : "");
 		};
@@ -151,6 +158,59 @@ test("legacy Android sets the rotation lock relative to the natural display size
 			]);
 		}
 	}
+});
+
+test("legacy Android restores only a rotation lock changed by the failed call", async () => {
+	for (const [before, current, restore] of [
+		["1\n3", "0\n3", true],
+		["1\nnull", "0\nnull", true], // No stored angle on a fresh Android 6 device.
+		["0\n3", "0\n3", false],
+		["1\n3", "0\n2", false], // Another change to the angle.
+		["1\n3", "1\n3", false],
+	] as const) {
+		const robot = new AndroidRobot("emulator");
+		const states = [before, current, before];
+		const writes: string[] = [];
+		const denied = new Error("angle refused");
+		robot.adb = (...args) => {
+			if (args[1] === "wm") {
+				return Buffer.from("Physical size: 720x1520");
+			}
+			if (args[1].startsWith("settings get")) {
+				return Buffer.from(states.shift()!);
+			}
+			if (args.includes("name:s:user_rotation")) {
+				throw denied;
+			}
+			writes.push(args[args.length - 1]);
+			return Buffer.alloc(0);
+		};
+		await expect(robot.setOrientation("landscape")).rejects.toBe(denied);
+		expect(writes).toEqual(restore ? ["0", "1"] : ["0"]);
+	}
+});
+
+test("legacy Android does not change settings after an incomplete rotation read", async () => {
+	const robot = new AndroidRobot("emulator");
+	const calls: string[] = [];
+	robot.adb = (...args) => {
+		calls.push(args.join(" "));
+		return Buffer.from(args[1] === "wm" ? "Physical size: 720x1520" : "1\n");
+	};
+	await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to read");
+	expect(calls).toHaveLength(2);
+});
+
+test("legacy Android checks the angle even if the write exited successfully", async () => {
+	const robot = new AndroidRobot("emulator");
+	const states = ["1\n3", "0\n3", "0\n3", "0\n3"];
+	robot.adb = (...args) => {
+		if (args[1] === "wm") {
+			return Buffer.from("Physical size: 720x1520");
+		}
+		return Buffer.from(args[1].startsWith("settings get") ? states.shift()! : "");
+	};
+	await expect(robot.setOrientation("landscape")).rejects.toThrow(/rotation lock.*Auto-rotate/);
 });
 
 test("legacy Android leaves the lock alone if it cannot determine the natural size", async () => {
