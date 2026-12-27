@@ -48,6 +48,7 @@ interface UIElementResponse {
 	focused?: boolean;
 	selected?: boolean;
 	checked?: boolean;
+	clickable?: boolean;
 	enabled?: boolean;
 	children?: UIElementResponse[];
 }
@@ -97,6 +98,7 @@ const flattenUIElement = (element: UIElementResponse): ScreenElement[] => {
 		focused: element.focused,
 		selected: element.selected,
 		checked: element.checked,
+		clickable: element.clickable,
 		enabled: element.enabled,
 	};
 

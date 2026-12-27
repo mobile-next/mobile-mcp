@@ -28,6 +28,27 @@ test("text format emits one self-describing line per element with coordinates", 
 	expect(lines[2]).toBe("@e32 EditText text=\"Hello World\" label=\"text_field\" at=48,447 size=1184x149 focused disabled");
 });
 
+test("text and json report clickable independently of disabled", () => {
+	const elements = [
+		{ ...incrementButton, clickable: true },
+		{ ...incrementButton, clickable: true, enabled: false },
+		{ ...incrementButton, clickable: false },
+		incrementButton,
+	];
+	const [header, active, disabled, inactive, unknown] = formatElements(elements, "text").split("\n");
+	expect(header).toContain("[clickable]");
+	expect(active).toMatch(/ clickable$/);
+	expect(disabled).toMatch(/ clickable disabled$/);
+	expect(inactive).not.toContain("clickable");
+	expect(unknown).toBe(inactive);
+
+	const json = JSON.parse(formatElements(elements, "json").replace("Found these elements on screen: ", ""));
+	expect(json[0].clickable).toBe(true);
+	expect(json[1]).toMatchObject({ clickable: true, enabled: false });
+	expect(json[2]).not.toHaveProperty("clickable");
+	expect(json[3]).not.toHaveProperty("clickable");
+});
+
 test("json format keeps the legacy shape", () => {
 	const text = formatElements([incrementButton], "json");
 	const parsed = JSON.parse(text.replace("Found these elements on screen: ", ""));

@@ -44,6 +44,7 @@ export interface ScreenElement {
 	focused?: boolean;
 	selected?: boolean;
 	checked?: boolean;
+	clickable?: boolean;
 	enabled?: boolean;
 }
 
