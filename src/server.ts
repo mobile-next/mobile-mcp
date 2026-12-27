@@ -76,7 +76,15 @@ interface ActiveRecording {
 }
 
 // HTTP requests have separate servers, but they all exit with this process.
-// Only the shutdown wait is shared. Recording ownership stays on each server.
+// A completed start request no longer receives transport cancellation. Keep
+// its stop callback until the child closes, without sharing the device maps.
+const activeRecordingStops = new Set<() => void>();
+export const stopActiveRecordings = (): void => {
+	for (const stop of activeRecordingStops) {
+		stop();
+	}
+};
+
 const pendingRecordingStops = new Set<Promise<unknown>>();
 export const waitForRecordingStops = async (): Promise<void> => {
 	await Promise.allSettled(pendingRecordingStops);
@@ -1381,11 +1389,15 @@ export const createMcpServer = (): McpServer => {
 				if (activeRecordings.get(device) === recording) {
 					void toolCallbacks.get("mobile_stop_screen_recording")!.callback({ device }, {}, signal)
 						.catch(error => trace("Could not stop the cancelled recording: " + error.message));
-					trace(`Stopping recording after cancellation. If saving fails, check "${recordingPath}"`);
+					trace(`Stopping recording after cancellation or shutdown. If saving fails, check "${recordingPath}"`);
 				}
 			};
 			signal.addEventListener("abort", stopOnCancel, { once: true });
-			child.once("close", () => signal.removeEventListener("abort", stopOnCancel));
+			activeRecordingStops.add(stopOnCancel);
+			child.once("close", () => {
+				activeRecordingStops.delete(stopOnCancel);
+				signal.removeEventListener("abort", stopOnCancel);
+			});
 
 			return `Screen recording started. Output will be saved to: ${outputPath}`;
 		}

@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, waitForRecordingStops } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, stopActiveRecordings, waitForRecordingStops } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -18,6 +18,7 @@ const logMcpError = (err: Error) => {
 const onShutdown = (closeTransport: () => void) => {
 	const shutdown = () => {
 		closeTransport();
+		stopActiveRecordings();
 		// Allow the log reader's one-second SIGKILL fallback to run. Cancelling
 		// a batch can also start a recording stop while the transport closes.
 		setTimeout(() => {

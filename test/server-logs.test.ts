@@ -5,7 +5,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { MobileDevice } from "../src/mobile-device";
 import { Mobilecli } from "../src/mobilecli";
-import { createMcpServer, waitForRecordingStops } from "../src/server";
+import { createMcpServer, stopActiveRecordings, waitForRecordingStops } from "../src/server";
 
 const device = "emulator-5554";
 
@@ -176,6 +176,25 @@ test("a late exit from a failed recorder leaves its replacement stoppable", asyn
 		const stopped = await client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
 		expect(stopped.isError).toBeFalsy();
 		expect(second.killed).toBe(true);
+	});
+});
+
+test("shutdown saves a recording from an already completed request", async ({}, testInfo) => {
+	await withLogClient(async client => {
+		const recorder = mockRecorder();
+		const output = testInfo.outputPath("shutdown.mp4");
+		Mobilecli.prototype.spawnCommand = args => {
+			writeFileSync(args[args.indexOf("--output") + 1], video);
+			return recorder;
+		};
+
+		const started = await client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
+		expect(started.isError).toBeFalsy();
+		expect(recorder.killed).toBeFalsy();
+		stopActiveRecordings();
+		expect(recorder.killed).toBe(true);
+		await waitForRecordingStops();
+		expect(readFileSync(output)).toEqual(video);
 	});
 });
 
