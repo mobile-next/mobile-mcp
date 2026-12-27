@@ -20,6 +20,7 @@ interface UiAutomatorXmlNode {
 	hint?: string;
 	focused?: string;
 	checkable?: string;
+	clickable?: string;
 	"content-desc"?: string;
 	"resource-id"?: string;
 }
@@ -387,7 +388,10 @@ export class AndroidRobot implements Robot {
 			}
 		}
 
-		if (node.text || node["content-desc"] || node.hint || node["resource-id"] || node.checkable === "true") {
+		// Compose can expose an unlabelled button or a passive Button role
+		// alongside a tagged View. Only the former is a separate tap target.
+		const clickableButton = node.class === "android.widget.Button" && node.clickable === "true";
+		if (node.text || node["content-desc"] || node.hint || node["resource-id"] || node.checkable === "true" || clickableButton) {
 			const element: ScreenElement = {
 				type: node.class || "text",
 				text: node.text,

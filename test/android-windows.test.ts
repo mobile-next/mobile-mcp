@@ -35,6 +35,28 @@ test("lists attached popups once, excluding unrelated apps and system windows", 
 	expect(calls).toEqual([["shell", "-tt", "uiautomator", "dump", "--windows", "/dev/tty"]]);
 });
 
+test("a Compose popup button with only a test tag keeps its full bounds", async () => {
+	const button = '<node class="android.widget.Button" text="" content-desc="" resource-id="test_button" bounds="[180,670][540,814]" />';
+	const tagged = `<window id="7" type="TYPE_APPLICATION" active="false"><hierarchy>${button}</hierarchy></window>`;
+	const { robot } = robotWithDumps(display(tagged + page(tagged)));
+	const elements = await robot.getElementsOnScreen();
+	const matches = elements.filter(element => element.identifier === "test_button");
+	expect(matches).toHaveLength(1);
+	expect(matches[0].rect).toEqual({ x: 180, y: 670, width: 360, height: 144 });
+});
+
+test("keeps a clickable popup button without an exported tag but skips a passive role node", async () => {
+	const button = (clickable: boolean) => `<node class="android.widget.Button" clickable="${clickable}" bounds="[180,670][540,814]" />`;
+	const tagged = '<node class="android.view.View" clickable="true" resource-id="test_button" bounds="[180,670][540,814]" />';
+	for (const [nodes, type] of [[button(true), "android.widget.Button"], [tagged + button(false), "android.view.View"]]) {
+		const child = `<window type="TYPE_APPLICATION"><hierarchy><node>${nodes}</node></hierarchy></window>`;
+		const { robot } = robotWithDumps(display(page(child)));
+		const elements = await robot.getElementsOnScreen();
+		expect(elements.map(element => element.type)).toEqual([type, "text"]);
+		expect(elements[0].rect).toEqual({ x: 180, y: 670, width: 360, height: 144 });
+	}
+});
+
 test("a focused popup stays the only root even if it also occurs under the inactive page", async () => {
 	const active = popup.replace('active="false"', 'active="true"');
 	const parent = page(active, false);
