@@ -154,12 +154,21 @@ test("legacy Android sets the rotation lock relative to the natural display size
 });
 
 test("legacy Android leaves the lock alone if it cannot determine the natural size", async () => {
-	const robot = new AndroidRobot("emulator");
-	const commands: string[] = [];
-	robot.adb = (...args) => {
-		commands.push(args.join(" "));
-		return Buffer.from("unknown size");
-	};
-	await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to get screen size");
-	expect(commands).toEqual(["shell wm size"]);
+	for (const size of [
+		"unknown size",
+		"Physical size: -720x1520",
+		"Physical size: 1280x800\nOverride size: -720x1080",
+		"Physical size: 720x1520\nOverride size: 1280.5x800",
+		"Physical size: 1280x800\nOverride size: 0x1080",
+	]) {
+		const robot = new AndroidRobot("emulator");
+		const commands: string[] = [];
+		robot.adb = (...args) => {
+			commands.push(args.join(" "));
+			return Buffer.from(size);
+		};
+
+		await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to get screen size");
+		expect(commands).toEqual(["shell wm size"]);
+	}
 });

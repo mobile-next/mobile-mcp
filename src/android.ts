@@ -129,7 +129,7 @@ export class AndroidRobot implements Robot {
 
 	private getNaturalDisplaySize(): { width: number; height: number } {
 		// The last size is the override, if present. Both are in the natural orientation.
-		const size = this.adb("shell", "wm", "size").toString().match(/\b([1-9]\d*)x([1-9]\d*)\s*$/);
+		const size = this.adb("shell", "wm", "size").toString().match(/(?:^|[\s:])([1-9]\d*)x([1-9]\d*)\s*$/);
 		if (!size) {
 			throw new Error("Failed to get screen size");
 		}
