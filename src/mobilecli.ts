@@ -77,13 +77,14 @@ export class Mobilecli {
 	constructor() { }
 
 	private getPath(): string {
-		if (!this.path) {
-			const binary = Mobilecli.getMobilecliPath();
-			// A pnpm dlx cache path can exceed MAX_PATH. On Windows, spawn then
-			// reports ENOENT even though the binary exists. Keep bare commands on PATH.
-			this.path = process.platform === "win32" && binary.length >= 260 && isAbsolute(binary)
-				? toNamespacedPath(binary)
-				: binary;
+		this.path ??= Mobilecli.getMobilecliPath();
+		// Leave bare commands on PATH. For relative paths, the working directory
+		// and unnormalized components like ".\" count towards MAX_PATH on Windows.
+		if (process.platform === "win32" && /[\\/]/.test(this.path)) {
+			const length = isAbsolute(this.path) ? this.path.length : process.cwd().length + 1 + this.path.length;
+			if (length >= 260) {
+				return toNamespacedPath(this.path);
+			}
 		}
 		return this.path;
 	}

@@ -85,14 +85,20 @@ test.describe("mobilecli", () => {
 		test("should run mobilecli from a Windows path longer than MAX_PATH", () => {
 			test.skip(process.platform !== "win32", "Windows executable paths only");
 			const root = mkdtempSync(join(tmpdir(), "mobilecli-long-"));
-			const binary = join(root, "a".repeat(120), "b".repeat(120), "mobilecli.exe");
+			const cwd = process.cwd();
+			const relative = join("a".repeat(120), "b".repeat(120), "mobilecli.exe");
+			const binary = join(root, relative);
 			try {
 				mkdirSync(dirname(binary), { recursive: true });
 				withMobilecliPath("", () => copyFileSync((Mobilecli as any).getMobilecliPath(), binary));
-				withMobilecliPath(binary, () => {
-					expect(new Mobilecli().getVersion()).toMatch(/^\d+\.\d+\.\d+/);
-				});
+				process.chdir(root);
+				for (const executable of [binary, relative]) {
+					withMobilecliPath(executable, () => {
+						expect(new Mobilecli().getVersion()).toMatch(/^\d+\.\d+\.\d+/);
+					});
+				}
 			} finally {
+				process.chdir(cwd);
 				rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 			}
 		});
