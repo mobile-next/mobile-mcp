@@ -1299,9 +1299,9 @@ export const createMcpServer = (): McpServer => {
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			output: z.string().optional().describe("The file path to save the recording to. Filename must end with .mp4. If not provided, a temporary path will be used."),
-			// Keep numeric strings, but don't coerce null, false or a blank string to an unlimited recording.
+			// Check decimal digits before conversion so a string like '1e-400' cannot become unlimited (0).
 			timeLimit: z.preprocess(
-				value => typeof value === "string" && value.trim() !== "" ? Number(value) : value,
+				value => typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value,
 				z.number().int().min(0).max(MAX_RECORDING_SECONDS),
 			).optional().describe("Maximum recording duration in whole seconds. Omit or set to 0 for no time limit."),
 		},

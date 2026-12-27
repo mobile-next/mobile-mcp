@@ -42,10 +42,10 @@ test("validates the recording time limit before starting mobilecli", async () =>
 	};
 
 	try {
-		for (const limit of [-1, 1.5, 4294967296, "-1", "", null, false, []]) {
+		for (const limit of [-1, 1.5, 4294967296, "-1", "1e-400", "-1e-400", "4294967295.0000001", "0x0", "", null, false, []]) {
 			expect(await start(limit)).toContain("timeLimit");
 		}
-		for (const limit of [undefined, 0, "3", 4294967295]) {
+		for (const limit of [undefined, 0, "0", "3", " 003 ", 4294967295]) {
 			expect(await start(limit)).toContain(".mp4");
 		}
 	} finally {
