@@ -18,7 +18,6 @@ async function withRecorder(run: (client: Client, dir: string, child: EventEmitt
 	const execute = Mobilecli.prototype.executeCommand;
 	const spawn = Mobilecli.prototype.spawnCommand;
 	const child = new EventEmitter() as any;
-	child.exitCode = 0;
 	child.kill = () => {
 		child.killed = true;
 		child.emit("exit");
@@ -71,7 +70,7 @@ async function checkOutputReservation(useTempPath: boolean) {
 		await exited;
 		const sameOutput = await start("emulator-5556", output);
 		const sameDevice = await start(device, path.join(path.dirname(output), "other.mp4"));
-		child.emit("close");
+		child.emit("close", 0);
 		expect((await stopping).isError).toBeFalsy();
 		expect(sameOutput.isError).toBe(true);
 		expect(sameOutput.content).toMatchObject([{ text: expect.stringContaining("still using") }]);
@@ -80,7 +79,7 @@ async function checkOutputReservation(useTempPath: boolean) {
 		expect(fs.readFileSync(output)).toEqual(video);
 		expect((await start(device, output)).isError).toBeFalsy();
 		child.emit("exit");
-		child.emit("close");
+		child.emit("close", 0);
 	});
 }
 
@@ -97,7 +96,7 @@ test("a failed recording save reports the recovery path and stops a batch by def
 			{ name: "delay", arguments: { milliseconds: 1 } },
 		];
 
-		child.on("exit", () => child.emit("close"));
+		child.on("exit", () => child.emit("close", 0));
 		const started = await client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
 		expect(started.isError).toBeFalsy();
 		const stopped = await client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
@@ -114,3 +113,40 @@ test("a failed recording save reports the recovery path and stops a batch by def
 		}
 	});
 });
+
+test("a failed recording process cannot overwrite an existing video", async () => {
+	await withRecorder(async (client, dir, child, recordingPath) => {
+		const output = path.join(dir, "previous.mp4");
+		fs.writeFileSync(output, "previous");
+		const start = await client.callTool({
+			name: "mobile_start_screen_recording", arguments: { device, output, timeLimit: 1 },
+		});
+		expect(start.isError).toBeFalsy();
+		child.emit("exit", 1);
+		child.emit("close", 1);
+		await new Promise(resolve => setImmediate(resolve));
+		expect(fs.readFileSync(output, "utf8")).toBe("previous");
+		expect(fs.readFileSync(recordingPath())).toEqual(video);
+	});
+});
+
+for (const { reason, exitCode, data } of [
+	{ reason: "a failed CLI exit", exitCode: 1, data: video },
+	{ reason: "a truncated MP4", exitCode: 0, data: video.subarray(0, -1) },
+]) {
+	test(`stop reports ${reason} and preserves the previous video`, async () => {
+		await withRecorder(async (client, dir, child, recordingPath) => {
+			const output = path.join(dir, "previous.mp4");
+			fs.writeFileSync(output, "previous");
+			child.on("exit", () => child.emit("close", exitCode));
+			const start = await client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
+			expect(start.isError).toBeFalsy();
+			fs.writeFileSync(recordingPath(), data);
+			const stop = await client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
+			expect(stop.isError).toBe(true);
+			expect(stop.content).toMatchObject([{ text: expect.stringContaining(recordingPath()) }]);
+			expect(fs.readFileSync(output, "utf8")).toBe("previous");
+			expect(fs.readFileSync(recordingPath())).toEqual(data);
+		});
+	});
+}

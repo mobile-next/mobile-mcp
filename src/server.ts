@@ -16,7 +16,7 @@ import { getJpegDimensions } from "./jpeg";
 import { describeCoordinateMapping } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { MobileDevice } from "./mobile-device";
-import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishRecording, finishWindowsRecording } from "./utils";
+import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishCliRecording } from "./utils";
 import { formatElements } from "./format-elements";
 import { shouldSendEvent } from "./telemetry-quota";
 
@@ -1352,13 +1352,14 @@ export const createMcpServer = (): McpServer => {
 				startedAt: Date.now(),
 				// A time limit can close the CLI without a stop request.
 				finished: new Promise<string | undefined>(resolve => {
-					child.once("close", () => {
-						resolve(process.platform === "win32"
-							? finishWindowsRecording(recordingPath, outputPath, child)
-							: finishRecording(recordingPath, outputPath));
+					child.once("close", exitCode => {
+						resolve(finishCliRecording(recordingPath, outputPath, {
+							exitCode,
+							waitForWriter: process.platform === "win32" && child.killed && exitCode === null,
+						}));
 					});
 				}).then(error => {
-					if (process.platform === "win32" && error && !child.killed) {
+					if (error && !child.killed) {
 						trace(`Could not save recording to ${outputPath}: ${error}`);
 					}
 					return error;

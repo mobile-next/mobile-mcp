@@ -256,33 +256,33 @@ function hasMp4RecordingBoxes(file: string): boolean {
 // On Windows SIGINT terminates the CLI client immediately. The daemon then
 // finishes muxing the video or pulling it from the emulator. Both writers
 // deny rename while open, so probe the private file without moving it.
-export async function finishWindowsRecording(
+export async function finishCliRecording(
 	recordingPath: string,
 	outputPath: string,
-	child: { killed: boolean; exitCode: number | null },
+	{ exitCode, waitForWriter }: { exitCode: number | null; waitForWriter: boolean },
 	timeoutMs = 30000,
 ): Promise<string | undefined> {
-	// A time-limited recording reports the daemon's result through the CLI.
+	// On Unix even a manual stop reports the daemon's result through the CLI.
 	// Even a complete-looking file must not replace the destination on failure.
-	if (!child.killed && child.exitCode !== 0) {
-		const reason = child.exitCode === null ? "terminated unexpectedly" : `returned exit code ${child.exitCode}`;
+	if (!waitForWriter && exitCode !== 0) {
+		const reason = exitCode === null ? "terminated unexpectedly" : `returned exit code ${exitCode}`;
 		return `mobilecli ${reason}` + (fs.existsSync(recordingPath) ? `. Check the recording at "${recordingPath}"` : "");
 	}
 
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
 		try {
-			if (child.killed) {
+			if (waitForWriter) {
 				fs.renameSync(recordingPath, recordingPath);
 			}
-			if (!child.killed || fs.statSync(recordingPath).size > 0) {
+			if (!waitForWriter || fs.statSync(recordingPath).size > 0) {
 				if (!hasMp4RecordingBoxes(recordingPath)) {
 					return `mobilecli left an incomplete MP4 at "${recordingPath}"`;
 				}
 				break;
 			}
 		} catch (error: any) {
-			if (!child.killed || (error.code !== "ENOENT" && error.code !== "EBUSY")) {
+			if (!waitForWriter || (error.code !== "ENOENT" && error.code !== "EBUSY")) {
 				return error.message;
 			}
 		}
