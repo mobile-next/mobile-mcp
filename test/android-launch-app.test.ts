@@ -124,6 +124,23 @@ test.describe("legacy Android launchApp", () => {
 		expect(starts).toEqual(["com.example.app/.Private", "com.example.app/.Public"]);
 	});
 
+	test("tries the public launcher if Android requires a permission for the first alias", async () => {
+		const robot = new AndroidRobot("test");
+		const starts: string[] = [];
+		robot.silentAdb = (...args) => {
+			if (args[1] === "cmd") {
+				return Buffer.from("com.example.app/.Restricted\ncom.example.app/.Public\n");
+			}
+			starts.push(args[args.indexOf("-n") + 1]);
+			return Buffer.from(starts.length === 1
+				? "Permission Denial: starting Intent { cmp=com.example.app/.Restricted } from null (pid=1692, uid=2000) requires com.example.OWNER\r\n"
+				: "Starting: Intent { cmp=com.example.app/.Public }\n");
+		};
+
+		await robot.launchApp("com.example.app");
+		expect(starts).toEqual(["com.example.app/.Restricted", "com.example.app/.Public"]);
+	});
+
 	test("rejects a private-only launcher even if am exits successfully", async () => {
 		const robot = new AndroidRobot("test");
 		robot.silentAdb = (...args) => Buffer.from(args[1] === "cmd"

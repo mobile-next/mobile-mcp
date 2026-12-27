@@ -213,9 +213,9 @@ export class AndroidRobot implements Robot {
 			if (result.includes("cmd: not found")) {
 				return this.launchWithMonkey(packageName);
 			}
-			// The package manager also lists private aliases. Only try another
-			// component if Android explicitly rejected this one as non-exported.
-			const notExported = /Permission Denial: starting Intent .* not exported from uid /;
+			// Package Manager also lists private and permission-protected aliases.
+			// Only retry a definite rejection, never an ambiguous failure such as a timeout.
+			const accessDenied = /Permission Denial: starting Intent.* (?:not exported from uid |requires \w+(?:\.\w+)+\r?$)/m;
 			for (const line of result.split("\n")) {
 				const component = line.trim();
 				if (!component.startsWith(`${packageName}/`)) {
@@ -227,13 +227,13 @@ export class AndroidRobot implements Robot {
 				try {
 					output = this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", activity, "2>&1").toString();
 				} catch (error: any) {
-					if (error.status && notExported.test(error.stdout?.toString() ?? "")) {
+					if (error.status && accessDenied.test(error.stdout?.toString() ?? "")) {
 						continue;
 					}
 					throw error;
 				}
 				// am can report a failed start on stderr with exit code 0.
-				if (notExported.test(output)) {
+				if (accessDenied.test(output)) {
 					continue;
 				}
 				if (/^Error:/m.test(output)) {
