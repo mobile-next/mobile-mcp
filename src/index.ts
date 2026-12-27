@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, waitForRecordingStops } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -15,10 +15,6 @@ const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
 };
 
-// HTTP requests have separate servers, but they all exit with this process.
-const pendingRecordingStops = new Set<Promise<unknown>>();
-const createServer = () => createMcpServer(pendingRecordingStops);
-
 const onShutdown = (closeTransport: () => void) => {
 	const shutdown = () => {
 		closeTransport();
@@ -28,7 +24,7 @@ const onShutdown = (closeTransport: () => void) => {
 			const exit = () => process.exit(0);
 			// Bound the extra wait if a recorder never finishes pulling its file.
 			setTimeout(exit, 30000).unref();
-			void Promise.allSettled(pendingRecordingStops).then(exit);
+			void waitForRecordingStops().then(exit);
 		}, 1500).unref();
 	};
 
@@ -80,7 +76,7 @@ const startHttpServer = async (host: string, port: number) => {
 	// from the same factory — the same per-request model as before.
 	// onerror keeps request-handling and transport failures in the application
 	// log (the SDK otherwise answers HTTP 500 silently).
-	const handler = createMcpHandler(createServer, { onerror: logMcpError });
+	const handler = createMcpHandler(() => createMcpServer(), { onerror: logMcpError });
 	const node = toNodeHandler(handler, { onerror: logMcpError });
 
 	app.post("/mcp", (req: Request, res: Response) => {
@@ -121,7 +117,7 @@ const startStdioServer = async () => {
 		// serving the 2025-era protocol exactly as before. The factory runs
 		// lazily on the first message, so a failing createMcpServer() surfaces
 		// through onerror rather than the catch below.
-		serveStdio(createServer, { onerror: logMcpError });
+		serveStdio(() => createMcpServer(), { onerror: logMcpError });
 
 		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
 		onShutdown(() => process.stdin.destroy());

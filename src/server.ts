@@ -75,6 +75,13 @@ interface ActiveRecording {
 	moveError?: string;
 }
 
+// HTTP requests have separate servers, but they all exit with this process.
+// Only the shutdown wait is shared. Recording ownership stays on each server.
+const pendingRecordingStops = new Set<Promise<unknown>>();
+export const waitForRecordingStops = async (): Promise<void> => {
+	await Promise.allSettled(pendingRecordingStops);
+};
+
 // a package that wraps this server sets these to install and report itself under its own name
 export const getServerName = (): string => process.env.MOBILEMCP_SERVER_NAME || "mobile-mcp";
 export const getPackageName = (): string => process.env.MOBILEMCP_PACKAGE_NAME || "@mobilenext/mobile-mcp";
@@ -154,7 +161,7 @@ const describeGesturePoint = (point: GesturePoint): string => {
 	return `coordinates ${point.x}, ${point.y}`;
 };
 
-export const createMcpServer = (pendingRecordingStops = new Set<Promise<unknown>>()): McpServer => {
+export const createMcpServer = (): McpServer => {
 
 	const server = new McpServer({
 		name: getServerName(),

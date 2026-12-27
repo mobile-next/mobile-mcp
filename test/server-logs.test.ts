@@ -5,11 +5,11 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { MobileDevice } from "../src/mobile-device";
 import { Mobilecli } from "../src/mobilecli";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, waitForRecordingStops } from "../src/server";
 
 const device = "emulator-5554";
 
-async function withLogClient(run: (client: Client, commands: string[], stops: Set<Promise<unknown>>) => Promise<void>) {
+async function withLogClient(run: (client: Client, commands: string[]) => Promise<void>) {
 	const { executeCommand, spawnCommand } = Mobilecli.prototype;
 	const getLogs = MobileDevice.prototype.getLogs;
 	const env = process.env;
@@ -23,10 +23,9 @@ async function withLogClient(run: (client: Client, commands: string[], stops: Se
 			return args[0] === "--version" ? "mobilecli version 1.0.29"
 				: JSON.stringify({ status: "ok", data: { devices: [{ id: device, platform: "android", type: "emulator" }] } });
 		};
-		const stops = new Set<Promise<unknown>>();
-		await createMcpServer(stops).connect(serverTransport);
+		await createMcpServer().connect(serverTransport);
 		await client.connect(clientTransport);
-		await run(client, commands, stops);
+		await run(client, commands);
 	} finally {
 		MobileDevice.prototype.getLogs = getLogs;
 		Mobilecli.prototype.executeCommand = executeCommand;
@@ -114,7 +113,7 @@ function mockRecorder() {
 }
 
 test("cancelling log capture also stops a recording started by the same batch", async ({}, testInfo) => {
-	await withLogClient(async (client, _commands, stops) => {
+	await withLogClient(async client => {
 		const recorder = mockRecorder();
 		recorder.kill = () => { recorder.killed = true; };
 		const output = testInfo.outputPath("capture.mp4");
@@ -138,17 +137,19 @@ test("cancelling log capture also stops a recording started by the same batch", 
 			] }
 		}, { signal: controller.signal });
 		await collecting;
-		expect(stops.size).toBe(0);
+		await waitForRecordingStops();
 		controller.abort();
 		await expect(call).rejects.toThrow();
 		await client.ping();
 		expect(recorder.killed).toBe(true);
-		const pending = [...stops];
+		let finished = false;
+		const pending = waitForRecordingStops().then(() => { finished = true; });
+		await new Promise(resolve => setImmediate(resolve));
+		const finishedBeforeClose = finished;
 		recorder.emit("exit", 0);
 		recorder.emit("close", 0);
-		expect(pending).toHaveLength(1);
-		await Promise.allSettled(pending);
-		expect(stops.size).toBe(0);
+		await pending;
+		expect(finishedBeforeClose).toBe(false);
 		expect(readFileSync(output)).toEqual(video);
 	});
 });
