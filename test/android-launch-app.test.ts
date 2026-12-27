@@ -23,13 +23,16 @@ test.describe("legacy Android launchApp", () => {
 		]);
 	});
 
-	function mockAndroid6(rotation: string, autoRotate: string, output: string) {
+	function mockAndroid6(rotation: string, autoRotate: string, output: string, focus = "  mFocusedActivity: ActivityRecord{abc u0 com.example/.Home t5}\r\r\n") {
 		const robot = new AndroidRobot("test");
 		const calls: string[][] = [];
 		robot.silentAdb = (...args) => {
 			calls.push(args);
 			if (args[1] === "cmd") {
 				return Buffer.from("/system/bin/sh: cmd: not found\r\r\n");
+			}
+			if (args[1] === "dumpsys") {
+				return Buffer.from(focus);
 			}
 			if (args[1] === "monkey") {
 				return Buffer.from(output);
@@ -45,6 +48,7 @@ test.describe("legacy Android launchApp", () => {
 		await robot.launchApp("com.example.app");
 
 		expect(calls.slice(1)).toEqual([
+			["shell", "dumpsys", "activity", "activities", "|", "grep", "mFocusedActivity"],
 			["shell", "settings", "get", "system", "user_rotation"],
 			["shell", "settings", "get", "system", "accelerometer_rotation"],
 			["shell", "monkey", "-p", "com.example.app", "-c", "android.intent.category.LAUNCHER", "1"],
@@ -53,6 +57,15 @@ test.describe("legacy Android launchApp", () => {
 			["shell", "settings", "put", "system", "accelerometer_rotation", "0"],
 			["shell", "settings", "get", "system", "accelerometer_rotation"],
 		]);
+	});
+
+	test("does not run monkey if the Android 6 foreground user is secondary or unknown", async () => {
+		for (const focus of ["mFocusedActivity: ActivityRecord{abc u10 com.example/.Home t5}", "mFocusedActivity: null", ""]) {
+			const { robot, calls } = mockAndroid6("1", "0", "Events injected: 1\n", focus);
+
+			await expect(robot.launchApp("com.example.app")).rejects.toThrow(/owner/);
+			expect(calls.map(call => call[1])).toEqual(["cmd", "dumpsys"]);
+		}
 	});
 
 	test("restores an unset rotation and reports a failed pre-N launch even if adb exits successfully", async () => {
@@ -69,7 +82,7 @@ test.describe("legacy Android launchApp", () => {
 		const { robot, calls } = mockAndroid6("Permission denied", "1", "Events injected: 1\n");
 
 		await expect(robot.launchApp("com.example.app")).rejects.toThrow(/Cannot read.*user_rotation/);
-		expect(calls.map(call => call[1])).toEqual(["cmd", "settings"]);
+		expect(calls.map(call => call[1])).toEqual(["cmd", "dumpsys", "settings"]);
 	});
 
 	test("still restores auto-rotate and reports both failures when the launch and first restore fail", async () => {

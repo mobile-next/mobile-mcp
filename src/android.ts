@@ -148,6 +148,12 @@ export class AndroidRobot implements Robot {
 	// Android 6 and earlier lack cmd package. Keep the old launcher there, but undo
 	// monkey's rotation reset even when it fails or the setting was originally absent.
 	private launchWithMonkey(packageName: string): void {
+		// On Android 6, monkey starts as the owner but thaws rotation for the foreground user.
+		const focus = this.silentAdb("shell", "dumpsys", "activity", "activities", "|", "grep", "mFocusedActivity").toString().trim();
+		if (!/^mFocusedActivity: ActivityRecord\{\S+ u0 /.test(focus)) {
+			throw new ActionableError("Cannot safely launch apps with monkey unless the Android owner is in the foreground");
+		}
+
 		const read = (key: string) => this.silentAdb("shell", "settings", "get", "system", key).toString().trim();
 		const rotation = ["user_rotation", "accelerometer_rotation"].map(key => {
 			try {
