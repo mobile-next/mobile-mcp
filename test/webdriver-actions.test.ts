@@ -7,7 +7,7 @@ const originalFetch = globalThis.fetch;
 const requests: string[] = [];
 let cleanupSignal: AbortSignal | null | undefined;
 
-function mockAgent(input: () => Response, failCleanup = false) {
+function mockAgent(input: (body: unknown) => Response, failCleanup = false) {
 	requests.length = 0;
 	cleanupSignal = undefined;
 	globalThis.fetch = async (url, init) => {
@@ -17,7 +17,7 @@ function mockAgent(input: () => Response, failCleanup = false) {
 			return Response.json({ value: { sessionId: "test" } });
 		}
 		if (init?.method === "POST") {
-			return input();
+			return input(init?.body);
 		}
 		cleanupSignal = init?.signal;
 		if (failCleanup) {
@@ -71,6 +71,17 @@ test("Enter reports a rejected newline", async () => {
 	await expect(agent.pressButton("ENTER")).rejects.toThrow("400 No keyboard");
 	expect(requests).toEqual(["POST /session", "POST /session/test/wda/keys", "DELETE /session/test"]);
 });
+
+for (const [button, name] of [["HOME", "home"], ["VOLUME_UP", "volumeup"], ["VOLUME_DOWN", "volumedown"]]) {
+	test(`sends ${button} as the WebDriverAgent button name ${name}`, async () => {
+		mockAgent(body => {
+			expect(JSON.parse(String(body))).toEqual({ name });
+			return Response.json({ value: null });
+		});
+		await agent.pressButton(button);
+		expect(requests).toEqual(["POST /session", "POST /session/test/wda/pressButton", "DELETE /session/test"]);
+	});
+}
 
 test("a rejected hardware button reports the WebDriver error", async () => {
 	mockAgent(() => Response.json({ value: { message: "Button unavailable" } }, { status: 500 }));

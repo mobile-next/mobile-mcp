@@ -22,6 +22,12 @@ export interface SourceTree {
 	value: SourceTreeElement;
 }
 
+const hardwareButtonNames = new Map([
+	["HOME", "home"],
+	["VOLUME_UP", "volumeup"],
+	["VOLUME_DOWN", "volumedown"],
+]);
+
 export class WebDriverAgent {
 
 	constructor(private readonly host: string, private readonly port: number) {
@@ -120,19 +126,13 @@ export class WebDriverAgent {
 	}
 
 	public async pressButton(button: string) {
-		const _map = {
-			"HOME": "home",
-			"VOLUME_UP": "volumeup",
-			"VOLUME_DOWN": "volumedown",
-		};
-
 		if (button === "ENTER") {
 			await this.sendKeys("\n");
 			return;
 		}
 
-		// Type assertion to check if button is a key of _map
-		if (!(button in _map)) {
+		const name = hardwareButtonNames.get(button);
+		if (!name) {
 			throw new ActionableError(`Button "${button}" is not supported`);
 		}
 
@@ -142,9 +142,7 @@ export class WebDriverAgent {
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify({
-					name: button,
-				}),
+				body: JSON.stringify({ name }),
 			});
 
 			return response.json();
