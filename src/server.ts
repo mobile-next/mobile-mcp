@@ -973,7 +973,7 @@ export const createMcpServer = (): McpServer => {
 			direction: z.enum(["up", "down", "left", "right"]).describe("The direction to swipe"),
 			x: gestureCoordinate.describe("Start x in Android pixels or iOS points. Give both x and y or omit both for a centered swipe."),
 			y: gestureCoordinate.describe("Start y in Android pixels or iOS points. Give both x and y or omit both for a centered swipe."),
-			distance: gestureNumber(z.number().min(1)).describe("The distance to swipe in pixels. Defaults to 400 pixels for iOS or 30% of screen dimension for Android"),
+			distance: gestureNumber(z.number().min(1)).describe("Distance in Android pixels or iOS points. With x and y, the default is 400 (30% of the screen dimension on legacy Android). Omit for a centered swipe."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, direction, x, y, distance }) => {

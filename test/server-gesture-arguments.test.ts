@@ -61,6 +61,16 @@ test("lists gesture coordinates in Android pixels and iOS points", async () => {
 	}
 });
 
+test("describes swipe distance in device units and distinguishes the legacy Android default", async () => {
+	const { tools } = await client.listTools();
+	const swipe = tools.find(tool => tool.name === "mobile_swipe_on_screen");
+	const distance = swipe?.inputSchema.properties?.distance;
+	expect(distance).toMatchObject({ type: "number", minimum: 1 });
+	expect(distance?.description).toContain("Android pixels or iOS points");
+	expect(distance?.description).toContain("x and y");
+	expect(distance?.description).toContain("legacy Android");
+});
+
 for (const [name, args] of gestures) {
 	test(`${name} rejects a non-numeric coordinate before looking up the device`, async () => {
 		const result = await call(name, args);
