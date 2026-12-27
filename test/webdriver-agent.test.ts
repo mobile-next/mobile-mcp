@@ -73,6 +73,12 @@ test.describe("WebDriverAgent elements on screen", () => {
 		});
 	}
 
+	for (const value of ["50% complete", "已完成 50%"]) {
+		test(`lists an Other shaped like a scroll bar at ${value}`, async () => {
+			expect(await labelsOnScreen(node("Other", "Upload", { value }, [node("Other", null)]))).toEqual(["Upload"]);
+		});
+	}
+
 	test("leaves out an unlabeled scroll bar", async () => {
 		expect(await labelsOnScreen(node("Other", null, { value: "50%" }, [node("Other", null)]))).toEqual([]);
 	});

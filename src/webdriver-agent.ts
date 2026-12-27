@@ -237,9 +237,10 @@ export class WebDriverAgent {
 		return rect.x >= 0 && rect.y >= 0;
 	}
 
-	// labels and percentages ("50%", "%50", "٥٠٪") are localized, so a scroll bar is recognised by its shape
+	// labels and percentages ("50%", "%50", "٥٠٪") are localized, so a scroll bar is recognised by its shape and a value without letters
 	private isScrollBar(source: SourceTreeElement): boolean {
-		if (!/[%٪]/.test(source.value ?? "") || source.children?.length !== 1) {
+		const value = source.value ?? "";
+		if (!/[%٪]/.test(value) || /\p{L}/u.test(value) || source.children?.length !== 1) {
 			return false;
 		}
 
