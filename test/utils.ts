@@ -629,6 +629,37 @@ test.describe("utils", () => {
 			}
 		});
 
+		test("a busy temporary copy does not invalidate a recording saved across filesystems", () => {
+			const recording = createPrivateOutputPath("recording.mp4");
+			const output = uniqueTempPath("existing.mp4");
+			fs.writeFileSync(recording, "VIDEO");
+			fs.writeFileSync(output, "EXISTING");
+			const rename = fs.renameSync;
+			const remove = fs.rmSync;
+			try {
+				fs.renameSync = (from, to) => {
+					if (from === recording) {
+						throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+					}
+					rename(from, to);
+				};
+				fs.rmSync = (file, options) => {
+					if (file === recording) {
+						throw Object.assign(new Error("file busy"), { code: "EBUSY" });
+					}
+					remove(file, options);
+				};
+				expect(finishRecording(recording, output)).toBeUndefined();
+				expect(fs.readFileSync(output, "utf8")).toBe("VIDEO");
+				expect(fs.readFileSync(recording, "utf8")).toBe("VIDEO");
+			} finally {
+				fs.renameSync = rename;
+				fs.rmSync = remove;
+				fs.rmSync(output, { force: true });
+				fs.rmSync(path.dirname(recording), { recursive: true, force: true });
+			}
+		});
+
 		test("should keep the existing output when a cross-filesystem copy fails", () => {
 			const recording = uniqueTempPath("recording.mp4");
 			const output = uniqueTempPath("existing.mp4");

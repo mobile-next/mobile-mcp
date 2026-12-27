@@ -203,7 +203,13 @@ export function moveOutputFile(from: string, to: string): void {
 		throw error;
 	}
 
-	fs.rmSync(from);
+	// The destination has already been replaced. A busy temporary copy
+	// must not turn a successful save into a failed recording step.
+	try {
+		fs.rmSync(from, { force: true });
+	} catch (error) {
+		console.warn(`Recording saved to "${to}", but could not remove the temporary copy at "${from}": ${error}`);
+	}
 }
 
 // A stopped writer can leave a nonempty file without its movie index. Walk
