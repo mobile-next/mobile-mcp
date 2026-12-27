@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { AndroidRobot } from "../src/android";
 
-const androidWithDisplay = (displays: string | Error): AndroidRobot => {
+const androidWithDisplay = (displays: string | Error, rotation = 0): AndroidRobot => {
 	const robot = new AndroidRobot("emulator");
 	robot.silentAdb = (...args) => {
 		expect(args).toEqual(["shell", "dumpsys", "window", "displays"]);
@@ -12,6 +12,7 @@ const androidWithDisplay = (displays: string | Error): AndroidRobot => {
 	};
 	robot.adb = (...args) => {
 		switch (args.join(" ")) {
+			case "shell settings get system user_rotation": return Buffer.from(String(rotation));
 			case "shell wm density": return Buffer.from("Physical density: 320\n");
 			case "shell wm size": return Buffer.from("Physical size: 1080x2400\nOverride size: 720x1520\n");
 			default: throw new Error(`Unexpected command: ${args.join(" ")}`);
@@ -60,5 +61,18 @@ test("legacy Android does not take the current size from the next display", asyn
 test("legacy Android keeps the wm size override when display info is unavailable", async () => {
 	for (const info of [new Error("Permission denied"), "unknown format", 'mDisplayInfo=DisplayInfo{"External", displayId 1, real 1920 x 1080}']) {
 		expect(await androidWithDisplay(info).getScreenSize()).toEqual({ width: 720, height: 1520, scale: 2 });
+	}
+});
+
+test("legacy Android reports the visible orientation even when the app overrides the rotation lock", async () => {
+	const display = (size: string) => "Display: mDisplayId=0\n  init=720x1520 320dpi cur=" + size;
+	expect(await androidWithDisplay(display("1520x720"), 0).getOrientation()).toBe("landscape");
+	expect(await androidWithDisplay(display("720x1520"), 1).getOrientation()).toBe("portrait");
+});
+
+test("legacy Android maps all four rotation locks when display info is unavailable", async () => {
+	for (const rotation of [0, 1, 2, 3]) {
+		const robot = androidWithDisplay(new Error("Permission denied"), rotation);
+		expect(await robot.getOrientation()).toBe(rotation % 2 === 0 ? "portrait" : "landscape");
 	}
 });

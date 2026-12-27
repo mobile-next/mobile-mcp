@@ -117,7 +117,7 @@ export class AndroidRobot implements Robot {
 				return `${current[1]}x${current[2]}`;
 			}
 		} catch {
-			// Some devices restrict dumpsys. Fall back to wm size.
+			// Some devices restrict dumpsys. Let the caller use its fallback.
 		}
 		return undefined;
 	}
@@ -502,8 +502,15 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async getOrientation(): Promise<Orientation> {
+		// An app can override the user's rotation lock.
+		const size = this.getCurrentDisplaySize();
+		if (size) {
+			const [width, height] = size.split("x").map(Number);
+			return width > height ? "landscape" : "portrait";
+		}
+
 		const rotation = this.adb("shell", "settings", "get", "system", "user_rotation").toString().trim();
-		return rotation === "0" ? "portrait" : "landscape";
+		return rotation === "0" || rotation === "2" ? "portrait" : "landscape";
 	}
 
 	private async getUiAutomatorDump(): Promise<string> {
