@@ -38,21 +38,41 @@ for (const { name, message, stopOnError } of [
 		};
 
 		try {
-			const text = await runBatch(client, {
-				device: "nope",
-				stopOnError,
-				steps: [
-					{ name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } },
-					{ name, arguments: {} },
-				],
+			const result = await client.callTool({
+				name: "mobile_batch_commands",
+				arguments: {
+					device: "nope",
+					stopOnError,
+					steps: [
+						{ name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } },
+						{ name, arguments: {} },
+					],
+				},
 			});
 			expect(commands).toEqual([]);
-			expect(text).toContain(message);
+			expect(result.isError).toBe(true);
+			expect(result.content).toEqual([{ type: "text", text: expect.stringContaining(message) }]);
 		} finally {
 			Mobilecli.prototype.executeCommand = original;
 		}
 	});
 }
+
+test("checks arguments at each step and keeps earlier results on failure", async () => {
+	const client = await createConnectedClient();
+	const wait = { name: "delay", arguments: { milliseconds: 1 } };
+	const steps = [wait, { name: "delay", arguments: {} }, wait];
+
+	const stopped = await runBatch(client, { device: "nope", steps });
+	expect(stopped).toContain("Step 1 (delay): Waited 1ms");
+	expect(stopped).toContain("Step 2 (delay) failed");
+	expect(stopped).not.toContain("Step 3");
+
+	const continued = await runBatch(client, { device: "nope", steps, stopOnError: false });
+	expect(continued).toContain("Step 1 (delay): Waited 1ms");
+	expect(continued).toContain("Step 2 (delay) failed");
+	expect(continued).toContain("Step 3 (delay): Waited 1ms");
+});
 
 test("continues past failing steps when stopOnError is false", async () => {
 	const client = await createConnectedClient();

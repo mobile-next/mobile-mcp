@@ -1466,8 +1466,8 @@ export const createMcpServer = (): McpServer => {
 			steps: z.array(z.object({
 				name: z.string().describe(`Name of a tool allowed as a step, e.g. mobile_click_on_screen_at_coordinates, or "${BATCH_DELAY_STEP}"`),
 				arguments: z.record(z.string(), z.any()).describe("Arguments for the tool, same as calling it directly"),
-			})).min(1).describe("Tools to run, in order"),
-			stopOnError: z.boolean().optional().describe("Stop at the first failing step. Defaults to true"),
+			})).min(1).describe("Tools to run in order. Unknown tool names and nested batches are rejected before any step runs. Arguments are checked at each step."),
+			stopOnError: z.boolean().optional().describe("Stop at the first failing step. Defaults to true. Completed steps are not rolled back."),
 			listElementsAtEnd: z.boolean().optional().describe("Run mobile_list_elements_on_screen after the last step and include its result. Defaults to false"),
 		},
 		{ readOnlyHint: false, destructiveHint: true, openWorldHint: true },
