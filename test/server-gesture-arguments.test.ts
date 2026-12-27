@@ -76,6 +76,26 @@ test("a batch reports an invalid coordinate instead of tapping at zero", async (
 	expect(lookups).toBe(0);
 });
 
+const parameters = [
+	{ name: "mobile_long_press_on_screen_at_coordinates", args: { x: 300, y: 620 }, field: "duration", min: 1, max: 10000 },
+	{ name: "mobile_swipe_on_screen", args: { x: 300, y: 620, direction: "right" }, field: "distance", min: 1 },
+	{ name: "mobile_drag_on_screen", args: { x1: 300, y1: 620, x2: 500, y2: 740 }, field: "hold", min: 0, max: 10000 },
+];
+
+for (const { name, args, field, min, max } of parameters) {
+	test(`${name} validates ${field} before dispatch and keeps its numeric bounds`, async () => {
+		for (const value of [true, [180], null, " ", min - 1, ...(max ? [max + 1] : [])]) {
+			const result = await call(name, { ...args, [field]: value });
+			expect(result.text, JSON.stringify(value)).toContain("Invalid arguments");
+		}
+		expect(lookups).toBe(0);
+		for (const value of [min, " 180 ", max ?? 10001]) {
+			expect((await call(name, { ...args, [field]: value })).text).toContain('Device "absent" not found');
+		}
+		expect(lookups).toBe(3);
+	});
+}
+
 test("accepts zero, fractional numeric strings and omitted coordinates with a ref", async () => {
 	for (const point of [{ x: 0, y: " 125.6 " }, { x: "0", y: 620 }, { ref: "@e1" }]) {
 		expect((await call(click, point)).text).toContain('Device "absent" not found');
