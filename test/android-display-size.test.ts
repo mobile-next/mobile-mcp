@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { AndroidRobot } from "../src/android";
 
-const androidWithDisplay = (displays: string | Error, rotation = 0, wmSize: string | Error = "Physical size: 1080x2400\nOverride size: 720x1520\n"): AndroidRobot => {
+const androidWithDisplay = (displays: string | Error, rotation = 0, wmSize: string | Error = "Physical size: 1080x2400\nOverride size: 720x1520\n") => {
 	const robot = new AndroidRobot("emulator");
+	const calls: string[][] = [];
 	robot.silentAdb = (...args) => {
-		expect(args).toEqual(["shell", "dumpsys", "window", "displays"]);
+		calls.push(args);
 		if (displays instanceof Error) {
 			throw displays;
 		}
@@ -23,7 +24,17 @@ const androidWithDisplay = (displays: string | Error, rotation = 0, wmSize: stri
 			default: throw new Error(`Unexpected command: ${args.join(" ")}`);
 		}
 	};
-	return robot;
+	// The display fallback catches errors thrown inside silentAdb, including assertions.
+	const checked = async <T>(query: Promise<T>) => {
+		const result = await query;
+		expect(calls.splice(0)).toEqual([["shell", "dumpsys", "window", "displays"]]);
+		return result;
+	};
+	return {
+		robot,
+		getScreenSize: () => checked(robot.getScreenSize()),
+		getOrientation: () => checked(robot.getOrientation()),
+	};
 };
 
 test("legacy Android uses the rotated default display for input coordinates", async () => {
@@ -102,9 +113,9 @@ test("legacy Android still reports rotation when wm size is unavailable", async 
 
 test("legacy Android keeps wm size when the saved rotation is stale or unreadable", async () => {
 	for (const autoRotate of [true, false]) {
-		const robot = androidWithDisplay("", 1);
-		const adb = robot.adb;
-		robot.adb = (...args) => {
+		const display = androidWithDisplay("", 1);
+		const adb = display.robot.adb;
+		display.robot.adb = (...args) => {
 			if (args.includes("accelerometer_rotation") && autoRotate) {
 				return Buffer.from("1");
 			}
@@ -113,7 +124,42 @@ test("legacy Android keeps wm size when the saved rotation is stale or unreadabl
 			}
 			return adb(...args);
 		};
-		expect(await robot.getScreenSize()).toEqual({ width: 720, height: 1520, scale: 2 });
-		expect(await robot.getOrientation()).toBe("portrait");
+		expect(await display.getScreenSize()).toEqual({ width: 720, height: 1520, scale: 2 });
+		expect(await display.getOrientation()).toBe("portrait");
 	}
+});
+
+test("legacy Android sets the rotation lock relative to the natural display size", async () => {
+	for (const [size, portrait, landscape] of [
+		["Physical size: 1280x800", 1, 0],
+		["Physical size: 720x1520", 0, 1],
+		["Physical size: 1280x800\nOverride size: 720x1080", 0, 1],
+		["Physical size: 720x1520\nOverride size: 1280x800", 1, 0],
+	] as const) {
+		const robot = new AndroidRobot("emulator");
+		const commands: string[] = [];
+		robot.adb = (...args) => {
+			commands.push(args.join(" "));
+			return Buffer.from(args.join(" ") === "shell wm size" ? size : "");
+		};
+		for (const [orientation, rotation] of [["portrait", portrait], ["landscape", landscape]] as const) {
+			await robot.setOrientation(orientation);
+			expect(commands.splice(0)).toEqual([
+				"shell wm size",
+				"shell settings put system accelerometer_rotation 0",
+				`shell content insert --uri content://settings/system --bind name:s:user_rotation --bind value:i:${rotation}`,
+			]);
+		}
+	}
+});
+
+test("legacy Android leaves the lock alone if it cannot determine the natural size", async () => {
+	const robot = new AndroidRobot("emulator");
+	const commands: string[] = [];
+	robot.adb = (...args) => {
+		commands.push(args.join(" "));
+		return Buffer.from("unknown size");
+	};
+	await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to get screen size");
+	expect(commands).toEqual(["shell wm size"]);
 });

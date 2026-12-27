@@ -127,6 +127,15 @@ export class AndroidRobot implements Robot {
 		return rotation === "1" || rotation === "3";
 	}
 
+	private getNaturalDisplaySize(): { width: number; height: number } {
+		// The last size is the override, if present. Both are in the natural orientation.
+		const size = this.adb("shell", "wm", "size").toString().match(/\b([1-9]\d*)x([1-9]\d*)\s*$/);
+		if (!size) {
+			throw new Error("Failed to get screen size");
+		}
+		return { width: Number(size[1]), height: Number(size[2]) };
+	}
+
 	private getDisplayDimensions(): { width: number; height: number } {
 		const current = this.getCurrentDisplaySize();
 		if (current) {
@@ -134,13 +143,7 @@ export class AndroidRobot implements Robot {
 			return { width, height };
 		}
 
-		// The last size is the override, if present. Both are in the natural orientation.
-		const size = this.adb("shell", "wm", "size").toString().match(/\b([1-9]\d*)x([1-9]\d*)\s*$/);
-		if (!size) {
-			throw new Error("Failed to get screen size");
-		}
-		const width = Number(size[1]);
-		const height = Number(size[2]);
+		const { width, height } = this.getNaturalDisplaySize();
 		try {
 			// With auto-rotation on, user_rotation can be a stale lock preference.
 			if (this.isQuarterTurn() && this.adb("shell", "settings", "get", "system", "accelerometer_rotation").toString().trim() === "0") {
@@ -515,7 +518,10 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async setOrientation(orientation: Orientation): Promise<void> {
-		const value = orientation === "portrait" ? 0 : 1;
+		// Rotation 0 means the natural orientation, which can be landscape on tablets.
+		const { width, height } = this.getNaturalDisplaySize();
+		const natural = width > height ? "landscape" : "portrait";
+		const value = orientation === natural ? 0 : 1;
 
 		// disable auto-rotation prior to setting the orientation
 		this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
