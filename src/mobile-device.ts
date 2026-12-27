@@ -207,11 +207,11 @@ export class MobileDevice implements Robot {
 			throw new ActionableError("Cannot determine a usable screen size for a centered swipe");
 		}
 
-		// Keep the 400-unit swipe where it fits. On smaller screens use the
-		// same 20% and 80% positions as the legacy Android robot.
+		// A 400-unit swipe can fit but still trigger Back or open the notification
+		// shade. Stay within the legacy Android robot's 20% to 80% range.
 		const center = Math.floor(span / 2);
-		const low = span > 400 ? center - 200 : Math.floor(span * 0.2);
-		const high = span > 400 ? center + 200 : Math.floor(span * 0.8);
+		const low = Math.max(center - 200, Math.floor(span * 0.2));
+		const high = Math.min(center + 200, Math.floor(span * 0.8));
 		const [start, end] = direction === "left" || direction === "up" ? [high, low] : [low, high];
 		const middle = Math.floor(cross / 2);
 		const coordinates = horizontal ? [start, middle, end, middle] : [middle, start, middle, end];
