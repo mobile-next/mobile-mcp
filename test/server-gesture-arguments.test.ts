@@ -38,13 +38,30 @@ const call = async (name: string, args: Record<string, unknown>) => {
 	return { error: result.isError === true, text: result.content[0].text as string };
 };
 
-for (const [name, args] of [
+const gestures = [
 	[click, { x: null, y: 620 }],
 	["mobile_double_tap_on_screen", { x: 320, y: " " }],
 	["mobile_long_press_on_screen_at_coordinates", { x: true, y: 660 }],
 	["mobile_swipe_on_screen", { x: [], y: 700, direction: "right" }],
 	["mobile_drag_on_screen", { x1: 300, y1: 600, x2: null, y2: 750 }],
-] as const) {
+] as const;
+
+test("lists gesture coordinates in Android pixels and iOS points", async () => {
+	const { tools } = await client.listTools();
+	for (const [name] of gestures) {
+		const fields = tools.find(tool => tool.name === name)?.inputSchema.properties;
+		const axes = name === "mobile_drag_on_screen" ? ["x1", "y1", "x2", "y2"] : ["x", "y"];
+		for (const axis of axes) {
+			expect(fields?.[axis], `${name}.${axis}`).toMatchObject({
+				type: "number",
+				minimum: 0,
+				description: expect.stringMatching(/Android pixels.*iOS points/),
+			});
+		}
+	}
+});
+
+for (const [name, args] of gestures) {
 	test(`${name} rejects a non-numeric coordinate before looking up the device`, async () => {
 		const result = await call(name, args);
 		expect(result.error).toBe(true);
