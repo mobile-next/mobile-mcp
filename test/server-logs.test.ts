@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { EventEmitter, once } from "node:events";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { MobileDevice } from "../src/mobile-device";
 import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
@@ -169,3 +170,35 @@ test("a late exit from a failed recorder leaves its replacement stoppable", asyn
 		expect(second.killed).toBe(true);
 	});
 });
+
+for (const batch of [false, true]) {
+	test(`a completed HTTP ${batch ? "batch" : "start"} leaves the recording running`, async ({}, testInfo) => {
+		await withLogClient(async () => {
+			const recorder = mockRecorder();
+			Mobilecli.prototype.spawnCommand = args => {
+				writeFileSync(args[args.indexOf("--output") + 1], video);
+				return recorder;
+			};
+
+			const start = { name: "mobile_start_screen_recording", arguments: { device, output: testInfo.outputPath("timed.mp4"), timeLimit: 10 } };
+			const params = batch ? { name: "mobile_batch_commands", arguments: { device, steps: [start] } } : start;
+			const handler = createMcpHandler(() => createMcpServer());
+			const controller = new AbortController();
+			const response = await handler.fetch(new Request("http://localhost/mcp", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "Accept": "application/json, text/event-stream" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
+				signal: controller.signal,
+			}));
+			expect(await response.text()).toContain("Screen recording started");
+			// The HTTP transport may close the request after delivering its response.
+			controller.abort();
+			await new Promise(resolve => setImmediate(resolve));
+			expect(recorder.killed).toBeFalsy();
+			recorder.exitCode = 0;
+			recorder.emit("exit", 0);
+			recorder.emit("close", 0);
+			expect(readFileSync(start.arguments.output)).toEqual(video);
+		});
+	});
+}

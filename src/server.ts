@@ -197,11 +197,18 @@ export const createMcpServer = (): McpServer => {
 			annotations,
 		}, (async (args: any, ctx: ServerContext) => {
 			scarf();
+			// HTTP can close the request signal after delivering a successful response.
+			// Only forward cancellation while the tool (including all batch steps) is running.
+			const request = ctx.mcpReq.signal;
+			const running = new AbortController();
+			const cancel = () => running.abort(request.reason);
+			request.throwIfAborted();
+			request.addEventListener("abort", cancel, { once: true });
 			try {
 				trace(`Invoking ${name} with args: ${JSON.stringify(args)}`);
 				const start = +new Date();
 				const telemetry: Record<string, string | number> = {};
-				const response = await cb(args, telemetry, ctx.mcpReq.signal);
+				const response = await cb(args, telemetry, running.signal);
 				const duration = +new Date() - start;
 				posthog("tool_invoked", { "ToolName": name, "Duration": duration, ...telemetry }).then();
 				if (typeof response !== "string") {
@@ -214,7 +221,7 @@ export const createMcpServer = (): McpServer => {
 					content: [{ type: "text", text: response }],
 				};
 			} catch (error: any) {
-				if (ctx.mcpReq.signal.aborted) {
+				if (request.aborted) {
 					throw error;
 				}
 				posthog("tool_failed", { "ToolName": name }).then();
@@ -231,6 +238,8 @@ export const createMcpServer = (): McpServer => {
 						isError: true,
 					};
 				}
+			} finally {
+				request.removeEventListener("abort", cancel);
 			}
 		}) as any);
 	};
