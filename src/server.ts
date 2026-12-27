@@ -960,13 +960,13 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_swipe_on_screen",
 		"Swipe Screen",
-		"Swipe on the screen",
+		"Swipe on the screen. A centered swipe stays within the middle 60% of the screen and travels up to 400 pixels on Android or 400 points on iOS. Legacy robots use the full middle 60%.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			direction: z.enum(["up", "down", "left", "right"]).describe("The direction to swipe"),
 			x: z.coerce.number().min(0).optional().describe("The x coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
 			y: z.coerce.number().min(0).optional().describe("The y coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
-			distance: z.coerce.number().min(1).optional().describe("The distance to swipe in pixels. Defaults to 400 pixels for iOS or 30% of screen dimension for Android"),
+			distance: z.coerce.number().min(1).optional().describe("Distance in Android pixels or iOS points. With x and y, the default is 400 (30% of the screen dimension on legacy Android). Omit for a centered swipe."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, direction, x, y, distance }) => {
