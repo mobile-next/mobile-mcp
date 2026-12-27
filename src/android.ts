@@ -37,6 +37,11 @@ interface UiAutomatorXml {
 	displays?: { display?: { window?: UiAutomatorWindow[] }[] };
 }
 
+const killedDumpError = (status?: number): ActionableError => {
+	const detail = status ? ` (exit ${status})` : "";
+	return new ActionableError(`UIAutomator was killed${detail}. Check whether another automation session is using this device`);
+};
+
 const parseWindowRoots = (output: string): UiAutomatorXmlNode[] => {
 	const declaration = output.indexOf("<?xml");
 	const start = declaration >= 0 ? declaration : output.indexOf("<");
@@ -545,12 +550,21 @@ export class AndroidRobot implements Robot {
 					? this.adb("shell", "-tt", "uiautomator", "dump", "--windows", "/dev/tty").toString()
 					: this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
 			} catch (error) {
+				// shell -tt propagates the remote exit status, but exec-out can
+				// return just "Killed" on stdout with exit status zero.
+				if ((error as { status?: number }).status === 137) {
+					throw killedDumpError(137);
+				}
 				// Only a buffer overflow is recoverable by requesting less data.
 				if (!withWindows || (error as NodeJS.ErrnoException).code !== "ENOBUFS") {
 					throw error;
 				}
 				withWindows = false;
 				continue;
+			}
+
+			if (dump.trim() === "Killed") {
+				throw killedDumpError();
 			}
 
 			// Retry a diagnostic, not a label quoting it inside the XML. Switching

@@ -85,10 +85,28 @@ test("a large window dump can still fall back to the smaller active hierarchy", 
 });
 
 test("a failed window command must not be masked by a successful active-root dump", async () => {
-	const killed = Object.assign(new Error("UiAutomator killed"), { status: 137 });
-	const { robot, calls } = robotWithDumps(killed, node("Background"));
-	await expect(robot.getElementsOnScreen()).rejects.toBe(killed);
+	const failure = Object.assign(new Error("device offline"), { status: 1 });
+	const { robot, calls } = robotWithDumps(failure, node("Background"));
+	await expect(robot.getElementsOnScreen()).rejects.toBe(failure);
 	expect(calls).toHaveLength(1);
+});
+
+test("a killed window dump reports the exit status and suggests checking for another session", async () => {
+	const killed = Object.assign(new Error("Command failed"), { status: 137 });
+	const { robot, calls } = robotWithDumps(killed, node("Background"));
+	await expect(robot.getElementsOnScreen()).rejects.toThrow(/UIAutomator.*137.*another automation session/);
+	expect(calls).toHaveLength(1);
+});
+
+test("exec-out can report a killed dump on stdout with a successful exit", async () => {
+	const { robot, calls } = robotWithDumps(display(""), "Killed \r\n");
+	await expect(robot.getElementsOnScreen()).rejects.toThrow(/UIAutomator.*another automation session/);
+	expect(calls).toHaveLength(2);
+});
+
+test("a label saying Killed is still a valid element", async () => {
+	const { robot } = robotWithDumps(node("Killed"));
+	expect((await robot.getElementsOnScreen()).map(el => el.text)).toEqual(["Killed"]);
 });
 
 test("a timed-out adb command is not repeated", async () => {
