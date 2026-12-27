@@ -129,6 +129,8 @@ test("legacy Android keeps wm size when the saved rotation is stale or unreadabl
 	}
 });
 
+const readLock = "settings --user 10 get system accelerometer_rotation; settings --user 10 get system user_rotation";
+
 test("legacy Android sets the rotation lock relative to the natural display size", async () => {
 	for (const [size, portrait, landscape] of [
 		["Physical size: 1280x800", 1, 0],
@@ -141,13 +143,16 @@ test("legacy Android sets the rotation lock relative to the natural display size
 		let angle = "3";
 		let auto = "1";
 		robot.adb = (...args) => {
-			if (args[1].startsWith("settings get")) {
+			if (args[1] === "am") {
+				return Buffer.from("10\r\n");
+			}
+			if (args[1] === readLock) {
 				return Buffer.from(auto + "\r\n" + angle + "\r\n");
 			}
 			if (args.includes("accelerometer_rotation")) {
 				auto = "0";
 			}
-			if (args.includes("name:s:user_rotation")) {
+			if (args.includes("user_rotation")) {
 				angle = args[args.length - 1].slice(-1);
 			}
 			commands.push(args.join(" "));
@@ -158,8 +163,8 @@ test("legacy Android sets the rotation lock relative to the natural display size
 			await robot.setOrientation(orientation);
 			expect(commands.splice(0)).toEqual([
 				"shell wm size",
-				"shell settings put system accelerometer_rotation 0",
-				`shell content insert --uri content://settings/system --bind name:s:user_rotation --bind value:i:${rotation}`,
+				"shell settings --user 10 put system accelerometer_rotation 0",
+				`shell settings --user 10 put system user_rotation ${rotation}`,
 			]);
 		}
 	}
@@ -169,14 +174,19 @@ const robotWithLock = (initial: string, onWrite: (write: string, lock: { value: 
 	const robot = new AndroidRobot("emulator");
 	const writes: string[] = [];
 	const lock = { value: initial };
+	let userReads = 0;
 	robot.adb = (...args) => {
 		if (args[1] === "wm") {
 			return Buffer.from("Physical size: 720x1520");
 		}
-		if (args[1].startsWith("settings get")) {
+		if (args[1] === "am") {
+			return Buffer.from(++userReads === 1 ? "10" : "0");
+		}
+		if (args[1] === readLock) {
 			return Buffer.from(lock.value);
 		}
-		const write = args.includes("name:s:user_rotation") ? "angle" : args[args.length - 1];
+		expect(args.slice(0, 6)).toEqual(["shell", "settings", "--user", "10", "put", "system"]);
+		const write = args.includes("user_rotation") ? "angle" : args[args.length - 1];
 		writes.push(write);
 		onWrite(write, lock);
 		return Buffer.alloc(0);
@@ -250,5 +260,29 @@ test("legacy Android leaves the lock alone if it cannot determine the natural si
 
 		await expect(robot.setOrientation("portrait")).rejects.toThrow("Failed to get screen size");
 		expect(commands).toEqual(["shell wm size"]);
+	}
+});
+
+test("legacy Android uses the focused user on Android 6 and refuses an unknown user", async () => {
+	for (const focus of ["mFocusedActivity: ActivityRecord{abc u10 com.example/.Main t5}", "mFocusedActivity: null"]) {
+		const robot = new AndroidRobot("emulator");
+		const settings: string[] = [];
+		robot.adb = (...args) => {
+			switch (args[1]) {
+				case "wm": return Buffer.from("Physical size: 720x1520");
+				case "am": return Buffer.from("usage: am ...\r\r\nError: unknown command 'get-current-user'\r\r\n");
+				case "dumpsys": return Buffer.from(focus);
+				default:
+					settings.push(args.join(" "));
+					return Buffer.from("0\n1");
+			}
+		};
+		if (focus.endsWith("null")) {
+			await expect(robot.setOrientation("landscape")).rejects.toThrow(/user/);
+			expect(settings).toEqual([]);
+		} else {
+			await robot.setOrientation("landscape");
+			expect(settings).toEqual(["shell " + readLock]);
+		}
 	}
 });

@@ -517,8 +517,24 @@ export class AndroidRobot implements Robot {
 		await this.tap(x, y);
 	}
 
-	private getRotationLock(): { auto: string; angle: string } {
-		const settings = this.adb("shell", "settings get system accelerometer_rotation; settings get system user_rotation").toString().trim();
+	private getRotationUser(): string {
+		const user = this.adb("shell", "am", "get-current-user").toString().trim();
+		if (/^\d+$/.test(user)) {
+			return user;
+		}
+		// Android 6 lacks get-current-user and settings defaults to the owner.
+		if (user.includes("unknown command 'get-current-user'")) {
+			const focus = this.adb("shell", "dumpsys", "activity", "activities", "|", "grep", "mFocusedActivity").toString().trim();
+			const match = focus.match(/^mFocusedActivity: ActivityRecord\{\S+ u(\d+) /);
+			if (match) {
+				return match[1];
+			}
+		}
+		throw new ActionableError("Cannot determine the Android user for the rotation lock");
+	}
+
+	private getRotationLock(user: string): { auto: string; angle: string } {
+		const settings = this.adb("shell", `settings --user ${user} get system accelerometer_rotation; settings --user ${user} get system user_rotation`).toString().trim();
 		const match = settings.match(/^([01]|null)\s+([0-3]|null)$/);
 		if (!match) {
 			throw new ActionableError("Failed to read the Android rotation lock");
@@ -532,11 +548,13 @@ export class AndroidRobot implements Robot {
 		const natural = width > height ? "landscape" : "portrait";
 		const value = orientation === natural ? 0 : 1;
 
-		const before = this.getRotationLock();
+		// Keep reads, writes and rollback on the same user even if the foreground changes.
+		const user = this.getRotationUser();
+		const before = this.getRotationLock(user);
 		try {
 			if (before.auto !== "0") {
-				this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
-				const disabled = this.getRotationLock();
+				this.adb("shell", "settings", "--user", user, "put", "system", "accelerometer_rotation", "0");
+				const disabled = this.getRotationLock(user);
 				if (disabled.auto !== "0") {
 					throw new ActionableError("Android did not disable Auto-rotate");
 				}
@@ -547,8 +565,8 @@ export class AndroidRobot implements Robot {
 			if (before.angle === String(value)) {
 				return;
 			}
-			this.adb("shell", "content", "insert", "--uri", "content://settings/system", "--bind", "name:s:user_rotation", "--bind", `value:i:${value}`);
-			const lock = this.getRotationLock();
+			this.adb("shell", "settings", "--user", user, "put", "system", "user_rotation", String(value));
+			const lock = this.getRotationLock(user);
 			if (lock.auto !== "0" || lock.angle !== String(value)) {
 				throw new ActionableError("Android did not apply the requested rotation lock");
 			}
@@ -558,10 +576,10 @@ export class AndroidRobot implements Robot {
 			}
 			// Undo only our first write. A different angle could be a newer user choice.
 			try {
-				const current = this.getRotationLock();
+				const current = this.getRotationLock(user);
 				if (current.auto === "0" && current.angle === before.angle) {
-					this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "1");
-					if (this.getRotationLock().auto !== "1") {
+					this.adb("shell", "settings", "--user", user, "put", "system", "accelerometer_rotation", "1");
+					if (this.getRotationLock(user).auto !== "1") {
 						throw new Error("Auto-rotate is still off");
 					}
 				}
