@@ -1336,7 +1336,9 @@ export const createMcpServer = (): McpServer => {
 			const child = mobilecli.spawnCommand(args);
 
 			const cleanup = () => {
-				activeRecordings.delete(device);
+				if (activeRecordings.get(device)?.process === child) {
+					activeRecordings.delete(device);
+				}
 			};
 
 			const recording: ActiveRecording = {

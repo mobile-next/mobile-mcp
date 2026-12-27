@@ -97,21 +97,27 @@ test("cancelling a log capture preserves the file and stops the batch", async ({
 	});
 });
 
+const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
+
+function mockRecorder() {
+	const recorder = new EventEmitter() as any;
+	recorder.kill = () => {
+		recorder.killed = true;
+		setImmediate(() => {
+			recorder.emit("exit", 0);
+			recorder.emit("close", 0);
+		});
+	};
+	return recorder;
+}
+
 test("cancelling log capture also stops a recording started by the same batch", async ({}, testInfo) => {
 	await withLogClient(async client => {
-		const recorder = new EventEmitter() as any;
-		const video = Buffer.from("\x00\x00\x00\x09moovX\x00\x00\x00\x09mdatX");
+		const recorder = mockRecorder();
 		const output = testInfo.outputPath("capture.mp4");
 		Mobilecli.prototype.spawnCommand = args => {
 			writeFileSync(args[args.indexOf("--output") + 1], video);
 			return recorder;
-		};
-		recorder.kill = () => {
-			recorder.killed = true;
-			setImmediate(() => {
-				recorder.emit("exit", 0);
-				recorder.emit("close", 0);
-			});
 		};
 		MobileDevice.prototype.getLogs = async (_limit, _filters, _timeout, _mode, signal) => {
 			recorder.emit("collecting");
@@ -136,5 +142,30 @@ test("cancelling log capture also stops a recording started by the same batch", 
 		expect(recorder.killed).toBe(true);
 		await closed;
 		expect(readFileSync(output)).toEqual(video);
+	});
+});
+
+test("a late exit from a failed recorder leaves its replacement stoppable", async ({}, testInfo) => {
+	await withLogClient(async client => {
+		const first = mockRecorder();
+		const second = mockRecorder();
+		const children = [first, second];
+		Mobilecli.prototype.spawnCommand = args => {
+			writeFileSync(args[args.indexOf("--output") + 1], video);
+			return children.shift();
+		};
+		const start = (name: string) => client.callTool({
+			name: "mobile_start_screen_recording", arguments: { device, output: testInfo.outputPath(name) },
+		});
+
+		expect((await start("first.mp4")).isError).toBeFalsy();
+		first.emit("error", new Error("recorder failed"));
+		expect((await start("second.mp4")).isError).toBeFalsy();
+		first.emit("exit", 1);
+		first.emit("close", 1);
+
+		const stopped = await client.callTool({ name: "mobile_stop_screen_recording", arguments: { device } });
+		expect(stopped.isError).toBeFalsy();
+		expect(second.killed).toBe(true);
 	});
 });
