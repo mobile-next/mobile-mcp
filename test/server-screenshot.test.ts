@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { mock } from "node:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Mobilecli } from "../src/mobilecli";
 import { MobileDevice } from "../src/mobile-device";
 import { createMcpServer } from "../src/server";
 
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=", "base64");
 // Pad the 1x1 PNG so one base64 image fits in 4 KiB but two do not.
-const png = Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII=", "base64"), Buffer.alloc(1536)]);
+const png = Buffer.concat([pixel, Buffer.alloc(1536)]);
 
 const shot = { name: "mobile_take_screenshot", arguments: {} };
 const size = { name: "mobile_get_screen_size", arguments: {} };
@@ -30,6 +34,35 @@ const withClient = async (maxContentBytes: number, run: (client: Client) => Prom
 		await server.close();
 	}
 };
+
+test("an empty or truncated capture cannot replace an existing screenshot", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "screen-save-"));
+	try {
+		await withClient(4096, async client => {
+			const jpeg = readFileSync(join(__dirname, "fixtures", "progressive.jpg"));
+			const partial = Buffer.concat([pixel.subarray(0, -12), Buffer.alloc(9 * 1024 * 1024)]);
+			let capture: Buffer = pixel;
+			mock.method(MobileDevice.prototype, "getScreenshot", async () => capture);
+			for (const [extension, good, bad] of [
+				["png", pixel, Buffer.alloc(0)],
+				["png", pixel, partial],
+				["jpeg", jpeg, jpeg.subarray(0, -2)],
+			] as const) {
+				const saveTo = join(dir, "capture." + extension);
+				const save = () => client.callTool({ name: "mobile_save_screenshot", arguments: { device: "test", saveTo } });
+				writeFileSync(saveTo, "previous");
+				capture = bad;
+				expect((await save()).isError).toBe(true);
+				expect(readFileSync(saveTo, "utf8")).toBe("previous");
+				capture = good;
+				expect((await save()).isError).toBeFalsy();
+				expect(readFileSync(saveTo)).toEqual(good);
+			}
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("an oversized inline screenshot suggests saving the file and leaves the connection usable", async () => {
 	await withClient(512, async client => {

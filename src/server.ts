@@ -133,6 +133,25 @@ const imagesOf = (response: string | ToolContent[]): ToolContent[] => {
 
 const SCREENSHOT_TOO_LARGE = "Screenshot too large for this stdio response. Use mobile_save_screenshot with a .png path instead";
 
+const PNG_IEND = Buffer.from("0000000049454e44ae426082", "hex");
+const JPEG_EOI = 0xffd9;
+
+// A successful exec-out can still return no bytes (e.g. the display disappeared).
+// Check the header and end marker before replacing a file, without decoding the pixels.
+const hasScreenshotHeaderAndEnd = (data: Buffer, format: "png" | "jpeg"): boolean => {
+	try {
+		const { width, height } = format === "png" ? new PNG(data).getDimensions() : getJpegDimensions(data);
+		if (!width || !height) {
+			return false;
+		}
+		return format === "png"
+			? data.subarray(-PNG_IEND.length).equals(PNG_IEND)
+			: data.readUInt16BE(data.length - 2) === JPEG_EOI;
+	} catch {
+		return false;
+	}
+};
+
 // Base64 is already JSON-safe ASCII. Count it without copying a multi-MiB image.
 const blockBytes = (block: ToolContent): number => {
 	if (block.type === "image") {
@@ -1066,6 +1085,10 @@ export const createMcpServer = ({ maxContentBytes = Infinity } = {}): McpServer 
 			const isPng = screenshot.length > 0 && screenshot[0] === 0x89;
 			if (format === "jpeg" && isPng) {
 				throw new ActionableError("This device only supports png screenshots, save to a .png file instead.");
+			}
+
+			if (!hasScreenshotHeaderAndEnd(screenshot, format)) {
+				throw new ActionableError("Screenshot data was invalid or incomplete. No file was written");
 			}
 
 			writeOutputFile(destination, screenshot);
