@@ -15,6 +15,18 @@ const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
 };
 
+const onShutdown = (closeTransport: () => void) => {
+	const shutdown = () => {
+		closeTransport();
+		// Allow the log reader's one-second SIGKILL fallback to run, but bound
+		// shutdown if another handle stays open. Normal exit flushes coverage.
+		setTimeout(() => process.exit(0), 1500).unref();
+	};
+
+	process.on("SIGINT", shutdown);
+	process.on("SIGTERM", shutdown);
+};
+
 const startHttpServer = async (host: string, port: number) => {
 	// createMcpExpressApp applies express.json() and Host-header DNS rebinding
 	// protection automatically when binding to localhost / 127.0.0.1 / ::1.
@@ -82,8 +94,13 @@ const startHttpServer = async (host: string, port: number) => {
 	app.get("/mcp", methodNotAllowed);
 	app.delete("/mcp", methodNotAllowed);
 
-	app.listen(port, host, () => {
+	const server = app.listen(port, host, () => {
 		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+	});
+	onShutdown(() => {
+		// Closing the listener alone leaves active requests (and their log readers) running.
+		server.close();
+		server.closeAllConnections();
 	});
 };
 
@@ -98,15 +115,7 @@ const startStdioServer = async () => {
 		serveStdio(() => createMcpServer(), { onerror: logMcpError });
 
 		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
-		// Give log readers time for their one-second SIGKILL fallback, but bound
-		// shutdown if another handle stays open. Normal exit also flushes coverage.
-		const shutdown = () => {
-			process.stdin.destroy();
-			setTimeout(() => process.exit(0), 1500).unref();
-		};
-
-		process.on("SIGINT", shutdown);
-		process.on("SIGTERM", shutdown);
+		onShutdown(() => process.stdin.destroy());
 
 		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {
