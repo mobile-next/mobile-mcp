@@ -604,25 +604,6 @@ test.describe("utils", () => {
 			});
 		}
 
-		// rename fails with EXDEV when the private directory and the output live on
-		// different filesystems; simulate that and a copy that fails halfway
-		const whileRenameCrossesFilesystemsAndCopyFails = async (check: () => Promise<void>) => {
-			const originalRename = fs.renameSync;
-			const originalCopy = fs.copyFileSync;
-			fs.renameSync = () => {
-				throw Object.assign(new Error("cross-device link not permitted"), { code: "EXDEV" });
-			};
-			fs.copyFileSync = () => {
-				throw new Error("disk full");
-			};
-			try {
-				await check();
-			} finally {
-				fs.renameSync = originalRename;
-				fs.copyFileSync = originalCopy;
-			}
-		};
-
 		test("should report a failure when mobilecli never created the recording", async () => {
 			const recording = createPrivateOutputPath("recording.mp4");
 			const output = uniqueTempPath("previous.mp4");
@@ -698,17 +679,33 @@ test.describe("utils", () => {
 
 		test("should keep the existing output when a cross-filesystem copy fails", async () => {
 			const recording = uniqueTempPath("recording.mp4");
-			const output = uniqueTempPath("existing.mp4");
+			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mobile-mcp-"));
+			const output = path.join(dir, "existing.mp4");
+			const rename = fs.renameSync;
+			const copy = fs.promises.copyFile;
 			fs.writeFileSync(recording, "VIDEO");
 			fs.writeFileSync(output, "EXISTING");
 			try {
-				await whileRenameCrossesFilesystemsAndCopyFails(async () => {
-					await expect(moveOutputFile(recording, output)).rejects.toThrow("disk full");
-				});
+				fs.renameSync = (from, to) => {
+					if (from === recording) {
+						throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+					}
+					rename(from, to);
+				};
+				fs.promises.copyFile = async (from, partial, flags) => {
+					expect(from).toBe(recording);
+					expect(flags).toBe(fs.constants.COPYFILE_EXCL);
+					await fs.promises.writeFile(partial, "PARTIAL");
+					throw new Error("disk full");
+				};
+				await expect(moveOutputFile(recording, output)).rejects.toThrow("disk full");
 				expect(fs.readFileSync(output, "utf8")).toBe("EXISTING");
 				expect(fs.readFileSync(recording, "utf8")).toBe("VIDEO");
+				expect(fs.readdirSync(dir)).toEqual(["existing.mp4"]);
 			} finally {
-				fs.rmSync(output, { force: true });
+				fs.renameSync = rename;
+				fs.promises.copyFile = copy;
+				fs.rmSync(dir, { recursive: true, force: true });
 				fs.rmSync(recording, { force: true });
 			}
 		});

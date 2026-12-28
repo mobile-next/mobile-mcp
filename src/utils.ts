@@ -212,7 +212,7 @@ export async function moveOutputFile(from: string, to: string): Promise<void> {
 
 	const partial = partialPathFor(to);
 	try {
-		fs.copyFileSync(from, partial, fs.constants.COPYFILE_EXCL);
+		await fs.promises.copyFile(from, partial, fs.constants.COPYFILE_EXCL);
 		await renameRecording(partial, to);
 	} catch (error) {
 		fs.rmSync(partial, { force: true });
