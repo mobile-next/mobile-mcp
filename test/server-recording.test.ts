@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Mobilecli } from "../src/mobilecli";
-import { createMcpServer } from "../src/server";
+import { createMcpServer, waitForRecordingStops } from "../src/server";
 
 const device = "emulator-5554";
 // Two nine-byte MP4 boxes with one byte of payload each.
@@ -150,3 +150,46 @@ for (const { reason, exitCode, data } of [
 		});
 	});
 }
+
+test("shutdown waits for a timed recording to finish copying across filesystems", async () => {
+	await withRecorder(async (client, dir, child, recordingPath) => {
+		const output = path.join(dir, "timed.mp4");
+		fs.writeFileSync(output, "previous");
+		const start = await client.callTool({
+			name: "mobile_start_screen_recording", arguments: { device, output, timeLimit: 1 },
+		});
+		expect(start.isError).toBeFalsy();
+
+		const rename = fs.renameSync;
+		const copy = fs.promises.copyFile;
+		let resume!: () => void;
+		const paused = new Promise<void>(resolve => { resume = resolve; });
+		try {
+			fs.renameSync = (from, to) => {
+				if (from === recordingPath() && to === output) {
+					throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+				}
+				rename(from, to);
+			};
+			fs.promises.copyFile = async (...args) => {
+				await paused;
+				fs.copyFileSync(...args);
+			};
+			child.emit("exit", 0);
+			child.emit("close", 0);
+			let finished = false;
+			const shutdown = waitForRecordingStops().then(() => { finished = true; });
+			await new Promise(resolve => setImmediate(resolve));
+			expect(finished).toBe(false);
+			expect(fs.readFileSync(output, "utf8")).toBe("previous");
+			resume();
+			await shutdown;
+			expect(fs.readFileSync(output)).toEqual(video);
+		} finally {
+			resume();
+			await new Promise(resolve => setImmediate(resolve));
+			fs.renameSync = rename;
+			fs.promises.copyFile = copy;
+		}
+	});
+});

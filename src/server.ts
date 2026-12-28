@@ -71,6 +71,21 @@ interface ActiveRecording {
 	finished: Promise<string | undefined>;
 }
 
+// HTTP requests have separate servers, but their recording saves share a process.
+const pendingRecordingStops = new Set<Promise<unknown>>();
+const trackRecordingSave = async <T>(pending: Promise<T>): Promise<T> => {
+	pendingRecordingStops.add(pending);
+	try {
+		return await pending;
+	} finally {
+		pendingRecordingStops.delete(pending);
+	}
+};
+
+export const waitForRecordingStops = async (): Promise<void> => {
+	await Promise.allSettled(pendingRecordingStops);
+};
+
 // a package that wraps this server sets these to install and report itself under its own name
 export const getServerName = (): string => process.env.MOBILEMCP_SERVER_NAME || "mobile-mcp";
 export const getPackageName = (): string => process.env.MOBILEMCP_PACKAGE_NAME || "@mobilenext/mobile-mcp";
@@ -1353,10 +1368,11 @@ export const createMcpServer = (): McpServer => {
 				// A time limit can close the CLI without a stop request.
 				finished: new Promise<string | undefined>(resolve => {
 					child.once("close", exitCode => {
-						resolve(finishCliRecording(recordingPath, outputPath, {
+						const save = finishCliRecording(recordingPath, outputPath, {
 							exitCode,
 							waitForWriter: process.platform === "win32" && child.killed && exitCode === null,
-						}));
+						});
+						resolve(trackRecordingSave(save));
 					});
 				}).then(error => {
 					if (error && !child.killed) {
@@ -1375,6 +1391,8 @@ export const createMcpServer = (): McpServer => {
 		}
 	);
 
+	const trackRecordingStop = (stop: ToolCallback): ToolCallback => (...args) => trackRecordingSave(stop(...args));
+
 	tool(
 		"mobile_stop_screen_recording",
 		"Stop Screen Recording",
@@ -1383,7 +1401,7 @@ export const createMcpServer = (): McpServer => {
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		async ({ device }) => {
+		trackRecordingStop(async ({ device }) => {
 			const recording = activeRecordings.get(device);
 			if (!recording) {
 				throw new ActionableError(`No active recording found for device "${device}". Start a recording first with mobile_start_screen_recording.`);
@@ -1426,7 +1444,7 @@ export const createMcpServer = (): McpServer => {
 			const fileSizeMB = (stats.size / (1024 * 1024)).toFixed(2);
 
 			return `Recording stopped. File: ${outputPath} (${fileSizeMB} MB, ~${durationSeconds}s)`;
-		}
+		})
 	);
 
 	tool(
