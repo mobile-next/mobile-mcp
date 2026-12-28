@@ -315,17 +315,31 @@ export const createMcpServer = (): McpServer => {
 
 		const { devices } = mobilecli.getDevices({ platform: "android", type: "emulator" }).data;
 		const online = devices.filter(d => d.state === "online");
-		let id = device;
-		if (!online.some(d => d.id === device)) {
+		let id = online.some(d => d.id === device) ? device : "";
+		let diagnostic = "";
+		if (!id) {
 			// Display names may have spaces in place of underscores. Read the raw
 			// AVD name from this serial, including the property used on older images.
 			const robot = new AndroidRobot(device);
-			const property = (key: string) => robot.silentAdb("shell", "getprop", key).toString().trim();
-			id = property("ro.boot.qemu.avd_name") || property("ro.kernel.qemu.avd_name");
+			for (const key of ["ro.boot.qemu.avd_name", "ro.kernel.qemu.avd_name"]) {
+				try {
+					id = robot.silentAdb("shell", "getprop", key).toString().trim();
+					if (id) {
+						break;
+					}
+				} catch (error: any) {
+					diagnostic = error.stderr?.toString().trim() || error.message;
+					// Don't repeat a timeout or spawn failure for the same adb binary.
+					if (error.code) {
+						break;
+					}
+				}
+			}
 		}
 
 		if (!id || online.filter(d => d.id === id).length !== 1) {
-			throw new ActionableError(`Cannot match "${device}" to a unique online emulator in mobilecli. Check mobile_list_available_devices`);
+			const reason = diagnostic && !id ? ` ${diagnostic}.` : "";
+			throw new ActionableError(`Cannot match "${device}" to a unique online emulator in mobilecli.${reason} Check mobile_list_available_devices`);
 		}
 		return id;
 	};

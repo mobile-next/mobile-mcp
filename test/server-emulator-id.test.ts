@@ -87,6 +87,46 @@ test("older images can expose the AVD name only in ro.kernel", async () => {
 	expect(ids).toEqual([avd]);
 });
 
+test("try the kernel property after a failed boot property read", async () => {
+	AndroidRobot.prototype.silentAdb = (...args) => {
+		if (args[2] === "ro.boot.qemu.avd_name") {
+			throw Object.assign(new Error("getprop failed"), { status: 1 });
+		}
+		expect(args[2]).toBe("ro.kernel.qemu.avd_name");
+		return Buffer.from(avd);
+	};
+	expect((await list(serial)).isError).toBeFalsy();
+	expect(ids).toEqual([avd]);
+});
+
+test("keep the adb diagnostic and discovery hint if neither property resolves", async () => {
+	AndroidRobot.prototype.silentAdb = (...args) => {
+		if (args[2] === "ro.boot.qemu.avd_name") {
+			throw Object.assign(new Error("Command failed: /sdk/adb"), { status: 1, stderr: Buffer.from("adb: device offline\n") });
+		}
+		return Buffer.from("\r\n");
+	};
+	const result = await list(serial);
+	expect(result.isError).toBe(true);
+	expect(result.content).toMatchObject([{ text: expect.stringContaining("adb: device offline") }]);
+	expect(result.content).toMatchObject([{ text: expect.not.stringContaining("/sdk/adb") }]);
+	expect(result.content).toMatchObject([{ text: expect.stringContaining("mobile_list_available_devices") }]);
+	expect(ids).toEqual([]);
+});
+
+test("do not wait for a second adb timeout", async () => {
+	let calls = 0;
+	AndroidRobot.prototype.silentAdb = () => {
+		calls++;
+		throw Object.assign(new Error("adb timed out"), { code: "ETIMEDOUT" });
+	};
+	const result = await list(serial);
+	expect(result.isError).toBe(true);
+	expect(result.content).toMatchObject([{ text: expect.stringContaining("adb timed out") }]);
+	expect(calls).toBe(1);
+	expect(ids).toEqual([]);
+});
+
 test("keep the serial if mobilecli lists it", async () => {
 	Mobilecli.prototype.getDevices = () => ({ status: "ok", data: { devices: [{ ...emulator, id: serial }] } });
 	expect((await list(serial)).isError).toBeFalsy();
@@ -97,7 +137,9 @@ test("do not guess from a display name, an offline device or duplicate AVD ids",
 	AndroidRobot.prototype.silentAdb = () => Buffer.from(avd);
 	for (const devices of [[{ ...emulator, id: "other" }], [{ ...emulator, state: "offline" as const }], [emulator, emulator]]) {
 		Mobilecli.prototype.getDevices = () => ({ status: "ok", data: { devices } });
-		expect((await list(serial)).isError).toBe(true);
+		const result = await list(serial);
+		expect(result.isError).toBe(true);
+		expect(result.content).toMatchObject([{ text: expect.stringContaining(`Cannot match "${serial}"`) }]);
 	}
 	expect(ids).toEqual([]);
 });
