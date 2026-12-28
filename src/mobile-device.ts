@@ -451,7 +451,9 @@ export class MobileDevice implements Robot {
 
 			child.on("close", code => {
 				cleanup();
-				if (code !== 0 && !child.killed) {
+				// killed means the signal was sent. The CLI can still receive a
+				// daemon error and exit with a nonzero status after SIGTERM.
+				if (code !== 0 && !(child.killed && code === null)) {
 					reject(new Error(`mobilecli device logs failed with code ${code}: ${Buffer.concat(stderr).toString().trim()}`));
 					return;
 				}

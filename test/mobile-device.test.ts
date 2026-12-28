@@ -484,15 +484,26 @@ test.describe("MobileDevice", () => {
 			}
 		});
 
-		test("a CLI error after the last log entry still fails the capture", async () => {
-			const { device, child } = createMockLogStream(null);
-			const pending = device.getLogs(1, [], 30000);
-			child.stdout.emit("data", Buffer.from('{"message":"one"}\n'));
-			child.stderr.emit("data", Buffer.from("log transport failed"));
-			child.emit("close", 1);
-			await expect(pending).rejects.toThrow("log transport failed");
-			expect(child.killed).toBe(false);
-		});
+		for (const afterStop of [false, true]) {
+			test(`a CLI error after the last log entry fails the capture ${afterStop ? "after" : "before"} SIGTERM`, async () => {
+				const { device, child } = createMockLogStream(null);
+				child.kill = () => { child.killed = true; };
+				mock.timers.enable({ apis: ["setTimeout"] });
+				try {
+					const pending = device.getLogs(1, [], 30000);
+					child.stdout.emit("data", Buffer.from('{"message":"one"}\n'));
+					if (afterStop) {
+						mock.timers.tick(1000);
+					}
+					expect(child.killed).toBe(afterStop);
+					child.stderr.emit("data", Buffer.from("log transport failed"));
+					child.emit("close", 1);
+					await expect(pending).rejects.toThrow("log transport failed");
+				} finally {
+					mock.timers.reset();
+				}
+			});
+		}
 
 		test("a sparse match does not extend the capture deadline", async () => {
 			const { device, child } = createMockLogStream(null);
