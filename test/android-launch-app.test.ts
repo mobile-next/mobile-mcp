@@ -48,7 +48,7 @@ test.describe("legacy Android launchApp", () => {
 		await robot.launchApp("com.example.app");
 
 		expect(calls.slice(1)).toEqual([
-			["shell", "dumpsys", "activity", "activities", "|", "grep", "mFocusedActivity"],
+			["shell", "dumpsys", "activity", "activities", "|", "grep", "-e", "mFocusedActivity", "-e", "mResumedActivity"],
 			["shell", "settings", "get", "system", "user_rotation"],
 			["shell", "settings", "get", "system", "accelerometer_rotation"],
 			["shell", "monkey", "-p", "com.example.app", "-c", "android.intent.category.LAUNCHER", "1"],
@@ -59,8 +59,23 @@ test.describe("legacy Android launchApp", () => {
 		]);
 	});
 
-	test("does not run monkey if the Android 6 foreground user is secondary or unknown", async () => {
-		for (const focus of ["mFocusedActivity: ActivityRecord{abc u10 com.example/.Home t5}", "mFocusedActivity: null", ""]) {
+	test("accepts the resumed Android 6 launcher when force-stop leaves no focused activity", async () => {
+		const resumed = "    mResumedActivity: ActivityRecord{abc u0 com.android.launcher3/.Launcher t3}\r\r\n";
+		const { robot, calls } = mockAndroid6("1", "0", "Events injected: 1\n", resumed);
+
+		await robot.launchApp("com.example.app");
+
+		expect(calls.filter(call => call[1] === "monkey")).toHaveLength(1);
+	});
+
+	test("does not run monkey if the Android 6 foreground user is secondary, ambiguous or unknown", async () => {
+		for (const focus of [
+			"mFocusedActivity: ActivityRecord{abc u10 com.example/.Home t5}",
+			"mResumedActivity: ActivityRecord{abc u10 com.example/.Home t5}",
+			"mResumedActivity: ActivityRecord{abc u0 com.example/.Home t5}\r\r\n  mFocusedActivity: ActivityRecord{def u10 com.example/.Other t6}",
+			"mFocusedActivity: null",
+			"",
+		]) {
 			const { robot, calls } = mockAndroid6("1", "0", "Events injected: 1\n", focus);
 
 			await expect(robot.launchApp("com.example.app")).rejects.toThrow(/owner/);
