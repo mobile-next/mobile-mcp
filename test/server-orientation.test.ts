@@ -37,7 +37,10 @@ test("setting orientation explains the persistent rotation lock only on Android"
 			return result.content[0].text;
 		};
 
-		expect(await setOrientation("android", "landscape")).toContain("Auto-rotate stays off after disconnecting");
+		const landscape = await setOrientation("android", "landscape");
+		expect(landscape).toContain("Requested landscape orientation");
+		expect(landscape).toContain("Apps can override the rotation lock");
+		expect(landscape).toContain("Auto-rotate stays off after disconnecting");
 		expect(await setOrientation("android", "portrait")).toContain("Quick Settings");
 		expect(await setOrientation("ios", "portrait")).toBe("Changed device orientation to portrait");
 		fail = true;

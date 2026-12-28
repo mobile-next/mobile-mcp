@@ -1160,12 +1160,11 @@ export const createMcpServer = (): McpServer => {
 				throw error;
 			}
 
-			const message = `Changed device orientation to ${orientation}`;
 			if (isAndroid) {
-				return `${message}. Auto-rotate stays off after disconnecting. If it was on before, turn it back on in Android Quick Settings when finished.`;
+				return `Requested ${orientation} orientation on Android. Apps can override the rotation lock. Auto-rotate stays off after disconnecting. If it was on before, turn it back on in Android Quick Settings when finished.`;
 			}
 
-			return message;
+			return `Changed device orientation to ${orientation}`;
 		}
 	);
 
