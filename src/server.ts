@@ -1390,29 +1390,24 @@ export const createMcpServer = (): McpServer => {
 			child.on("error", cleanup);
 			child.on("exit", cleanup);
 
-			activeRecordings.set(device, recording);
-
-			// If a batch is cancelled after start, it will never reach the stop step.
-			// A later request may already have replaced this recording.
-			const stopOnCancel = () => {
+			const stopIfActive = () => {
 				if (activeRecordings.get(device) === recording) {
-					void toolCallbacks.get("mobile_stop_screen_recording")!.callback({ device }, {}, signal)
-						.catch(error => trace("Could not stop the cancelled recording: " + error.message));
+					void stopRecording(device).catch(error => trace("Could not stop recording: " + error.message));
 					trace(`Stopping recording after cancellation or shutdown. If saving fails, check "${recordingPath}"`);
 				}
 			};
-			signal.addEventListener("abort", stopOnCancel, { once: true });
-			activeRecordingStops.add(stopOnCancel);
-			child.once("close", () => {
-				activeRecordingStops.delete(stopOnCancel);
-				signal.removeEventListener("abort", stopOnCancel);
-			});
+			activeRecordingStops.add(stopIfActive);
+			child.once("close", () => activeRecordingStops.delete(stopIfActive));
+
+			activeRecordings.set(device, recording);
+
+			// A cancelled batch will never reach its stop step.
+			signal.addEventListener("abort", stopIfActive, { once: true });
+			child.once("close", () => signal.removeEventListener("abort", stopIfActive));
 
 			return `Screen recording started. Output will be saved to: ${outputPath}`;
 		}
 	);
-
-	const trackRecordingStop = (stop: ToolCallback): ToolCallback => (...args) => trackRecordingSave(stop(...args));
 
 	tool(
 		"mobile_stop_screen_recording",
@@ -1422,7 +1417,11 @@ export const createMcpServer = (): McpServer => {
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		trackRecordingStop(async ({ device }) => {
+		({ device }) => stopRecording(device)
+	);
+
+	function stopRecording(device: string) {
+		const stop = async () => {
 			const recording = activeRecordings.get(device);
 			if (!recording) {
 				throw new ActionableError(`No active recording found for device "${device}". Start a recording first with mobile_start_screen_recording.`);
@@ -1460,8 +1459,9 @@ export const createMcpServer = (): McpServer => {
 			const fileSizeMB = (stats.size / (1024 * 1024)).toFixed(2);
 
 			return `Recording stopped. File: ${outputPath} (${fileSizeMB} MB, ~${durationSeconds}s)`;
-		})
-	);
+		};
+		return trackRecordingSave(stop());
+	}
 
 	tool(
 		"mobile_list_crashes",

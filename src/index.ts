@@ -19,8 +19,8 @@ const onShutdown = (closeTransport: () => void) => {
 	const shutdown = () => {
 		closeTransport();
 		stopActiveRecordings();
-		// Allow the log reader's one-second SIGKILL fallback to run. Cancelling
-		// a batch can also start a recording stop while the transport closes.
+		// Allow in-flight requests to cancel and child processes to close
+		// before checking for pending saves.
 		setTimeout(() => {
 			const exit = () => process.exit(0);
 			// Bound the extra wait if a recorder never finishes pulling its file.
@@ -104,7 +104,7 @@ const startHttpServer = async (host: string, port: number) => {
 		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
 	});
 	onShutdown(() => {
-		// Closing the listener alone leaves active requests (and their log readers) running.
+		// Closing the listener alone leaves active requests running.
 		server.close();
 		server.closeAllConnections();
 	});
