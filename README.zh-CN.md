@@ -215,6 +215,19 @@ Antigravity 没有添加 MCP 服务器的 CLI 命令，因此需要手动添加�
 </details>
 
 <details>
+<summary>AtomCode</summary>
+
+使用 AtomCode CLI 为所有项目添加 Mobile MCP 服务器:
+
+```bash
+atomcode mcp add --global mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
+
+也可以把上面的标准配置加入 `~/.atomcode/mcp.json`。如果 AtomCode 已在运行，用 `/mcp reload` 加载。
+
+</details>
+
+<details>
 <summary>Cline</summary>
 
 配置 Cline 时，只需将上面的 json 添加到你的 MCP 设置文件中即可。
