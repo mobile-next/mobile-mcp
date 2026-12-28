@@ -524,10 +524,13 @@ export class AndroidRobot implements Robot {
 		}
 		// Android 6 lacks get-current-user and settings defaults to the owner.
 		if (user.includes("unknown command 'get-current-user'")) {
-			const focus = this.adb("shell", "dumpsys", "activity", "activities", "|", "grep", "mFocusedActivity").toString().trim();
-			const match = focus.match(/^mFocusedActivity: ActivityRecord\{\S+ u(\d+) /);
-			if (match) {
-				return match[1];
+			// After force-stop Android can resume the launcher without a focused activity.
+			// Never choose between conflicting users during a transition.
+			const records = this.adb("shell", "dumpsys", "activity", "activities", "|", "grep", "-e", "mFocusedActivity", "-e", "mResumedActivity").toString().trim();
+			const users = records.split(/\r*\n/).map(line => line.trim().match(/^m(?:Focused|Resumed)Activity: ActivityRecord\{\S+ u(\d+) /)?.[1]);
+			const [first] = users;
+			if (first && users.every(id => id === first)) {
+				return first;
 			}
 		}
 		throw new ActionableError("Cannot determine the Android user for the rotation lock");

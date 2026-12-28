@@ -263,21 +263,32 @@ test("legacy Android leaves the lock alone if it cannot determine the natural si
 	}
 });
 
-test("legacy Android uses the focused user on Android 6 and refuses an unknown user", async () => {
-	for (const focus of ["mFocusedActivity: ActivityRecord{abc u10 com.example/.Main t5}", "mFocusedActivity: null"]) {
+test("legacy Android requires consistent foreground user records on Android 6", async () => {
+	const focused = "mFocusedActivity: ActivityRecord{abc u10 com.example/.Main t5}";
+	const resumed = "mResumedActivity: ActivityRecord{abc u10 com.example/.Main t5}";
+	for (const [records, known] of [
+		[focused, true],
+		[resumed, true],
+		[resumed + "\r\r\n  " + focused, true],
+		[resumed + "\r\r\n  " + focused.replace("u10", "u0"), false],
+		["mFocusedActivity: null", false],
+		["", false],
+	] as const) {
 		const robot = new AndroidRobot("emulator");
 		const settings: string[] = [];
 		robot.adb = (...args) => {
 			switch (args[1]) {
 				case "wm": return Buffer.from("Physical size: 720x1520");
 				case "am": return Buffer.from("usage: am ...\r\r\nError: unknown command 'get-current-user'\r\r\n");
-				case "dumpsys": return Buffer.from(focus);
+				case "dumpsys":
+					expect(args.slice(4)).toEqual(["|", "grep", "-e", "mFocusedActivity", "-e", "mResumedActivity"]);
+					return Buffer.from(records);
 				default:
 					settings.push(args.join(" "));
 					return Buffer.from("0\n1");
 			}
 		};
-		if (focus.endsWith("null")) {
+		if (!known) {
 			await expect(robot.setOrientation("landscape")).rejects.toThrow(/user/);
 			expect(settings).toEqual([]);
 		} else {
