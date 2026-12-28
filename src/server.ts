@@ -86,6 +86,15 @@ export const stopActiveRecordings = (): void => {
 };
 
 const pendingRecordingStops = new Set<Promise<unknown>>();
+const trackRecordingSave = async <T>(pending: Promise<T>): Promise<T> => {
+	pendingRecordingStops.add(pending);
+	try {
+		return await pending;
+	} finally {
+		pendingRecordingStops.delete(pending);
+	}
+};
+
 export const waitForRecordingStops = async (): Promise<void> => {
 	await Promise.allSettled(pendingRecordingStops);
 };
@@ -1403,15 +1412,7 @@ export const createMcpServer = (): McpServer => {
 		}
 	);
 
-	const trackRecordingStop = (stop: ToolCallback): ToolCallback => async (...args) => {
-		const pending = stop(...args);
-		pendingRecordingStops.add(pending);
-		try {
-			return await pending;
-		} finally {
-			pendingRecordingStops.delete(pending);
-		}
-	};
+	const trackRecordingStop = (stop: ToolCallback): ToolCallback => (...args) => trackRecordingSave(stop(...args));
 
 	tool(
 		"mobile_stop_screen_recording",
