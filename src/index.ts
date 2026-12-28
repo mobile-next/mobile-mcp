@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, waitForRecordingStops } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, stopActiveRecordings, waitForRecordingStops } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -18,11 +18,15 @@ const logMcpError = (err: Error) => {
 const onShutdown = (closeTransport: () => void) => {
 	const shutdown = () => {
 		closeTransport();
-		// A stopped recorder can still be saving to another filesystem.
-		// Bound the wait in case the CLI or the destination stalls.
-		const exit = () => process.exit(0);
-		setTimeout(exit, 30000).unref();
-		void waitForRecordingStops().then(exit);
+		stopActiveRecordings();
+		// Allow in-flight requests to cancel and child processes to close
+		// before checking for pending saves.
+		setTimeout(() => {
+			const exit = () => process.exit(0);
+			// Bound the extra wait if a recorder never finishes pulling its file.
+			setTimeout(exit, 30000).unref();
+			void waitForRecordingStops().then(exit);
+		}, 1500).unref();
 	};
 
 	process.on("SIGINT", shutdown);
@@ -100,6 +104,7 @@ const startHttpServer = async (host: string, port: number) => {
 		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
 	});
 	onShutdown(() => {
+		// Closing the listener alone leaves active requests running.
 		server.close();
 		server.closeAllConnections();
 	});
@@ -117,6 +122,10 @@ const startStdioServer = async () => {
 
 		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
 		onShutdown(() => process.stdin.destroy());
+		// On client disconnect the SDK aborts in-flight requests only. Recordings
+		// from completed requests can otherwise keep the server alive after EOF.
+		process.stdin.once("end", stopActiveRecordings);
+		process.stdin.once("close", stopActiveRecordings);
 
 		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Mobilecli } from "../src/mobilecli";
-import { createMcpServer, waitForRecordingStops } from "../src/server";
+import { createMcpServer, stopActiveRecordings, waitForRecordingStops } from "../src/server";
 
 const device = "emulator-5554";
 // Two nine-byte MP4 boxes with one byte of payload each.
@@ -191,5 +191,22 @@ test("shutdown waits for a timed recording to finish copying across filesystems"
 			fs.renameSync = rename;
 			fs.promises.copyFile = copy;
 		}
+	});
+});
+
+test("shutdown stops an active recording once and waits for its output", async () => {
+	await withRecorder(async (client, dir, child) => {
+		const output = path.join(dir, "shutdown.mp4");
+		const start = await client.callTool({ name: "mobile_start_screen_recording", arguments: { device, output } });
+		expect(start.isError).toBeFalsy();
+		let exits = 0;
+		child.on("exit", () => { exits++; });
+		stopActiveRecordings();
+		stopActiveRecordings();
+		expect(exits).toBe(1);
+		expect(fs.existsSync(output)).toBe(false);
+		child.emit("close", 0);
+		await waitForRecordingStops();
+		expect(fs.readFileSync(output)).toEqual(video);
 	});
 });
