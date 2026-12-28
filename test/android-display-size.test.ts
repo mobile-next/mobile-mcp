@@ -170,17 +170,16 @@ test("legacy Android sets the rotation lock relative to the natural display size
 	}
 });
 
-const robotWithLock = (initial: string, onWrite: (write: string, lock: { value: string }) => void) => {
+const robotWithLock = (initial: string, onWrite: (write: string, lock: { value: string }) => void, getUser = () => "10") => {
 	const robot = new AndroidRobot("emulator");
 	const writes: string[] = [];
 	const lock = { value: initial };
-	let userReads = 0;
 	robot.adb = (...args) => {
 		if (args[1] === "wm") {
 			return Buffer.from("Physical size: 720x1520");
 		}
 		if (args[1] === "am") {
-			return Buffer.from(++userReads === 1 ? "10" : "0");
+			return Buffer.from(getUser());
 		}
 		if (args[1] === readLock) {
 			return Buffer.from(lock.value);
@@ -193,6 +192,29 @@ const robotWithLock = (initial: string, onWrite: (write: string, lock: { value: 
 	};
 	return { robot, writes };
 };
+
+test("legacy Android stops before the first rotation write if the user changed", async () => {
+	for (const auto of ["0", "1"]) {
+		let reads = 0;
+		const { robot, writes } = robotWithLock(auto + "\n0", () => {
+			throw new Error("Unexpected write");
+		}, () => ++reads === 1 ? "10" : "0");
+		await expect(robot.setOrientation("landscape")).rejects.toThrow(/user changed/);
+		expect(writes).toEqual([]);
+	}
+});
+
+test("legacy Android skips the angle and restores Auto-rotate for the original user after a switch", async () => {
+	for (const orientation of ["portrait", "landscape"] as const) {
+		let user = "10";
+		const { robot, writes } = robotWithLock("1\n0", (write, lock) => {
+			user = "0";
+			lock.value = write + "\n0";
+		}, () => user);
+		await expect(robot.setOrientation(orientation)).rejects.toThrow(/user changed/);
+		expect(writes).toEqual(["0", "1"]);
+	}
+});
 
 test("legacy Android restores only a rotation lock changed by the failed call", async () => {
 	for (const [before, current, expected] of [

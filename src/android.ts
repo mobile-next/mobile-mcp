@@ -551,9 +551,16 @@ export class AndroidRobot implements Robot {
 		const natural = width > height ? "landscape" : "portrait";
 		const value = orientation === natural ? 0 : 1;
 
-		// Keep reads, writes and rollback on the same user even if the foreground changes.
 		const user = this.getRotationUser();
+		// During a user switch, even a write with --user can also affect the
+		// incoming account on Android 11. Keep recovery pinned to the original.
+		const checkUser = () => {
+			if (this.getRotationUser() !== user) {
+				throw new ActionableError("The Android user changed while setting the rotation lock");
+			}
+		};
 		const before = this.getRotationLock(user);
+		checkUser();
 		try {
 			if (before.auto !== "0") {
 				this.adb("shell", "settings", "--user", user, "put", "system", "accelerometer_rotation", "0");
@@ -564,6 +571,7 @@ export class AndroidRobot implements Robot {
 				if (disabled.angle !== before.angle) {
 					throw new ActionableError("The rotation angle changed while disabling Auto-rotate");
 				}
+				checkUser();
 			}
 			if (before.angle === String(value)) {
 				return;
