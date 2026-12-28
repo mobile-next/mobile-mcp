@@ -387,6 +387,13 @@ test.describe("utils", () => {
 		});
 	});
 
+	test("writeOutputFile replaces a file with a long filename", ({}, testInfo) => {
+		const output = testInfo.outputPath("a".repeat(236) + ".log");
+		fs.writeFileSync(output, "OLD");
+		writeOutputFile(output, "NEW");
+		expect(fs.readFileSync(output, "utf8")).toBe("NEW");
+	});
+
 	// screen recordings are written by mobilecli, so they land in a private
 	// directory first and are moved to the requested output afterwards
 	test.describe("moveOutputFile", () => {
