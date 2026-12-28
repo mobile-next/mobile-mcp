@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, waitForRecordingStops } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -13,6 +13,20 @@ type InstallOptions = { yes?: boolean };
 
 const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
+};
+
+const onShutdown = (closeTransport: () => void) => {
+	const shutdown = () => {
+		closeTransport();
+		// A stopped recorder can still be saving to another filesystem.
+		// Bound the wait in case the CLI or the destination stalls.
+		const exit = () => process.exit(0);
+		setTimeout(exit, 30000).unref();
+		void waitForRecordingStops().then(exit);
+	};
+
+	process.on("SIGINT", shutdown);
+	process.on("SIGTERM", shutdown);
 };
 
 const startHttpServer = async (host: string, port: number) => {
@@ -82,8 +96,12 @@ const startHttpServer = async (host: string, port: number) => {
 	app.get("/mcp", methodNotAllowed);
 	app.delete("/mcp", methodNotAllowed);
 
-	app.listen(port, host, () => {
+	const server = app.listen(port, host, () => {
 		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+	});
+	onShutdown(() => {
+		server.close();
+		server.closeAllConnections();
 	});
 };
 
@@ -97,16 +115,8 @@ const startStdioServer = async () => {
 		// through onerror rather than the catch below.
 		serveStdio(() => createMcpServer(), { onerror: logMcpError });
 
-		// Exit cleanly on termination signals so node flushes pending work
-		// (including NODE_V8_COVERAGE output). Node's default SIGINT/SIGTERM
-		// handling terminates the process without writing the coverage file,
-		// which makes the `test:mcp` report come back all zeros.
-		const shutdown = () => {
-			process.exit(0);
-		};
-
-		process.on("SIGINT", shutdown);
-		process.on("SIGTERM", shutdown);
+		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
+		onShutdown(() => process.stdin.destroy());
 
 		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {
