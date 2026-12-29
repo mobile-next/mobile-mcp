@@ -88,4 +88,37 @@ test.describe("--listen [::1]:port server protection", () => {
 		expect(await requestStatus(port, { Host: "evil.example" })).toBe(403);
 		expect(await requestStatus(port)).toBe(405);
 	});
+
+	test("exits with status 1 and logs validation error for malformed --listen CLI input", async () => {
+		const previousArgv = process.argv;
+		const previousExit = process.exit;
+		const previousConsoleError = console.error;
+		const stderrLines: string[] = [];
+
+		let resolveExit!: (code: number) => void;
+		const exited = new Promise<number>(resolve => {
+			resolveExit = resolve;
+		});
+
+		process.argv = [process.argv[0], "index.js", "--listen", "127.0.0.1:8080abc"];
+		process.exit = ((code?: number) => {
+			resolveExit(code ?? 0);
+		}) as typeof process.exit;
+		console.error = (...args: unknown[]) => {
+			stderrLines.push(args.map(String).join(" "));
+		};
+
+		try {
+			delete require.cache[require.resolve("../src/index")];
+			require("../src/index");
+			const exitCode = await exited;
+			expect(exitCode).toBe(1);
+			expect(stderrLines.join("\n")).toContain("Invalid --listen value");
+		} finally {
+			delete require.cache[require.resolve("../src/index")];
+			process.argv = previousArgv;
+			process.exit = previousExit;
+			console.error = previousConsoleError;
+		}
+	});
 });

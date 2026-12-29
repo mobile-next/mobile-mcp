@@ -163,6 +163,7 @@ const startServer = async (options: { listen?: string }) => {
 		if (!parsed) {
 			error(`Invalid --listen value "${listen}". Expected [host:]port with port 1-65535.`);
 			process.exit(1);
+			return;
 		}
 
 		await startHttpServer(parsed.host, parsed.port);
