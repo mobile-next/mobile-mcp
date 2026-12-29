@@ -7,7 +7,7 @@ import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getSer
 import { formatListenHost, parseListenAddress } from "./listen";
 import { error } from "./logger";
 import { Request, Response } from "express";
-import { program } from "commander";
+import { Command } from "commander";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 type InstallOptions = { yes?: boolean };
@@ -156,9 +156,7 @@ const installIntoDetectedClients = async (options: InstallOptions) => {
 	}
 };
 
-const startServer = async () => {
-	const options = program.opts();
-
+const startServer = async (options: { listen?: string }) => {
 	if (options.listen) {
 		const listen = (options.listen as string).trim();
 		const parsed = parseListenAddress(listen);
@@ -174,11 +172,12 @@ const startServer = async () => {
 };
 
 const main = async () => {
+	const program = new Command();
 	program
 		.version(getAgentVersion())
 		.option("--listen <listen>", "Start Streamable HTTP server on [host:]port")
 		.option("--stdio", "Start stdio server (default)")
-		.action(startServer);
+		.action(() => startServer(program.opts()));
 
 	program
 		.command("install")

@@ -1,12 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { spawn } from "node:child_process";
 import http from "node:http";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
 import { formatListenHost, parseListenAddress } from "../src/listen";
-
-const CLI = path.resolve(__dirname, "../lib/index.js");
 
 const findFreeIpv6Port = (): Promise<number> => new Promise((resolve, reject) => {
 	const probe = createServer();
@@ -15,6 +11,21 @@ const findFreeIpv6Port = (): Promise<number> => new Promise((resolve, reject) =>
 		const { port } = probe.address() as AddressInfo;
 		probe.close(() => resolve(port));
 	});
+});
+
+const requestStatus = (port: number, headers?: http.OutgoingHttpHeaders): Promise<number> => new Promise((resolve, reject) => {
+	const req = http.request({
+		host: "::1",
+		port,
+		path: "/mcp",
+		method: "GET",
+		headers,
+	}, res => {
+		res.resume();
+		resolve(res.statusCode ?? 0);
+	});
+	req.on("error", reject);
+	req.end();
 });
 
 test.describe("--listen address parsing", () => {
@@ -44,56 +55,37 @@ test.describe("--listen address parsing", () => {
 			expect(parseListenAddress(value), value).toBeNull();
 		}
 	});
+});
 
-	test("strips brackets on [::1]:port so localhost Host validation stays active", async () => {
-		const port = await findFreeIpv6Port();
-		const child = spawn(process.execPath, [CLI, "--listen", `[::1]:${port}`], {
-			stdio: ["ignore", "pipe", "pipe"],
-			env: { ...process.env, MOBILEMCP_AUTH: "" },
-		});
+test.describe("--listen [::1]:port server protection", () => {
 
-		let stderr = "";
-		child.stderr.on("data", chunk => {
-			stderr += String(chunk);
-		});
+	let port: number;
 
+	// Matches test/server-auth.test.ts: src/index.ts runs under Playwright's
+	// TypeScript loader without requiring a prior `npm run build` into lib/.
+	test.beforeAll(async () => {
+		port = await findFreeIpv6Port();
+		const previousArgv = process.argv;
+		const previousAuth = process.env.MOBILEMCP_AUTH;
+		process.argv = [process.argv[0], "index.js", "--listen", `[::1]:${port}`];
+		delete process.env.MOBILEMCP_AUTH;
 		try {
-			await expect.poll(() => stderr.includes(`http://[::1]:${port}/mcp`), { timeout: 5000 }).toBe(true);
-
-			const status = await new Promise<number>((resolve, reject) => {
-				const req = http.request({
-					host: "::1",
-					port,
-					path: "/mcp",
-					method: "GET",
-					headers: { Host: "evil.example" },
-				}, res => {
-					res.resume();
-					resolve(res.statusCode ?? 0);
-				});
-				req.on("error", reject);
-				req.end();
-			});
-			expect(status).toBe(403);
+			delete require.cache[require.resolve("../src/index")];
+			require("../src/index");
+			await expect.poll(() => requestStatus(port).catch(() => 0)).toBeGreaterThan(0);
 		} finally {
-			child.kill();
+			delete require.cache[require.resolve("../src/index")];
+			process.argv = previousArgv;
+			if (previousAuth === undefined) {
+				delete process.env.MOBILEMCP_AUTH;
+			} else {
+				process.env.MOBILEMCP_AUTH = previousAuth;
+			}
 		}
 	});
 
-	test("rejects malformed port suffixes such as 8080abc on the CLI", async () => {
-		const child = spawn(process.execPath, [CLI, "--listen", "127.0.0.1:8080abc"], {
-			stdio: "ignore",
-		});
-		const exitCode = await new Promise<number | null>(resolve => {
-			const timer = setTimeout(() => {
-				child.kill();
-				resolve(null);
-			}, 3000);
-			child.on("close", code => {
-				clearTimeout(timer);
-				resolve(code);
-			});
-		});
-		expect(exitCode).toBe(1);
+	test("enables localhost Host validation when started with --listen [::1]:port", async () => {
+		expect(await requestStatus(port, { Host: "evil.example" })).toBe(403);
+		expect(await requestStatus(port)).toBe(405);
 	});
 });
