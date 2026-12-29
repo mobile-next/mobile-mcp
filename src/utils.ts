@@ -50,8 +50,10 @@ function resolveRoot(root: string): string {
 // the filesystem root, the home directory, or anything above it would make
 // almost every file the user owns writable, so it is never an implicit root
 function isTooBroadToAllow(dir: string): boolean {
-	const resolvedDir = resolveRoot(dir);
-	const home = resolveRoot(os.homedir());
+	const isWindows = process.platform === "win32";
+	const normalize = (p: string): string => isWindows ? p.toLowerCase() : p;
+	const resolvedDir = normalize(resolveRoot(dir));
+	const home = normalize(resolveRoot(os.homedir()));
 	return resolvedDir === home || isPathUnderRoot(home, resolvedDir);
 }
 
