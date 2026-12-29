@@ -4,6 +4,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
+import { formatListenHost, parseListenAddress } from "./listen";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -83,7 +84,7 @@ const startHttpServer = async (host: string, port: number) => {
 	app.delete("/mcp", methodNotAllowed);
 
 	app.listen(port, host, () => {
-		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${formatListenHost(host)}:${port}/mcp`);
 	});
 };
 
@@ -160,24 +161,13 @@ const startServer = async () => {
 
 	if (options.listen) {
 		const listen = (options.listen as string).trim();
-		const lastColon = listen.lastIndexOf(":");
-		let host = "localhost";
-		let rawPort: string;
-
-		if (lastColon > 0) {
-			host = listen.substring(0, lastColon);
-			rawPort = listen.substring(lastColon + 1);
-		} else {
-			rawPort = listen;
-		}
-
-		const port = Number.parseInt(rawPort, 10);
-		if (!host || !rawPort || !Number.isInteger(port) || port < 1 || port > 65535) {
+		const parsed = parseListenAddress(listen);
+		if (!parsed) {
 			error(`Invalid --listen value "${listen}". Expected [host:]port with port 1-65535.`);
 			process.exit(1);
 		}
 
-		await startHttpServer(host, port);
+		await startHttpServer(parsed.host, parsed.port);
 	} else {
 		await startStdioServer();
 	}
