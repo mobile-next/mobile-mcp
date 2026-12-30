@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
 import * as xml from "fast-xml-parser";
+import { error as logError } from "./logger";
 
 import { ActionableError, Button, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
 import { validatePackageName, validateLocale, rejectLaunchArgumentsAndEnvironment } from "./utils";
@@ -525,6 +526,17 @@ export class AndroidRobot implements Robot {
 	}
 }
 
+const logAdbDiscoveryError = (cause: unknown) => {
+	// Log the failure without copying local paths or arbitrary adb stderr into LOG_FILE.
+	if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
+		logError("Could not run adb devices (ENOENT). Check ANDROID_HOME and the server's PATH for Android SDK Platform-Tools.");
+	} else if (cause instanceof Error && "status" in cause && typeof cause.status === "number") {
+		logError(`adb devices exited with status ${cause.status}.`);
+	} else {
+		logError("Could not run adb devices. Run it in the server's environment to check the error.");
+	}
+};
+
 export class AndroidDeviceManager {
 
 	private getDeviceType(name: string): AndroidDeviceType {
@@ -590,7 +602,7 @@ export class AndroidDeviceManager {
 				deviceType: this.getDeviceType(name),
 			}));
 		} catch (error) {
-			console.error("Could not execute adb command, maybe ANDROID_HOME is not set?");
+			logAdbDiscoveryError(error);
 			return [];
 		}
 	}
@@ -613,7 +625,7 @@ export class AndroidDeviceManager {
 				name: this.getDeviceName(deviceId),
 			}));
 		} catch (error) {
-			console.error("Could not execute adb command, maybe ANDROID_HOME is not set?");
+			logAdbDiscoveryError(error);
 			return [];
 		}
 	}
