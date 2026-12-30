@@ -2,6 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ActionableError, LaunchAppOptions } from "./robot";
 
 export function validatePackageName(packageName: string): void {
@@ -179,35 +180,143 @@ export function createPrivateOutputPath(filename: string): string {
 	return path.join(dir, filename);
 }
 
+// Windows can deny replacement while another process still has the previous
+// video open. Retry only the rename, so a cross-volume copy runs just once.
+async function renameRecording(from: string, to: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			fs.renameSync(from, to);
+			return;
+		} catch (error: any) {
+			const busy = error.code === "EBUSY" || error.code === "EPERM";
+			if (process.platform !== "win32" || !busy || attempt >= 10 || !fs.lstatSync(to, { throwIfNoEntry: false })?.isFile()) {
+				throw error;
+			}
+			await sleep(100);
+		}
+	}
+}
+
 // rename replaces a symlink at `to` instead of following it. Across filesystems
 // rename fails with EXDEV, so copy next to `to` first (COPYFILE_EXCL refuses an
 // existing path) and rename that over `to`, keeping `to` intact if the copy fails
-export function moveOutputFile(from: string, to: string): void {
+export async function moveOutputFile(from: string, to: string): Promise<void> {
 	try {
-		fs.renameSync(from, to);
+		await renameRecording(from, to);
 		return;
 	} catch (error: any) {
 		if (error.code !== "EXDEV") {
 			throw error;
 		}
-
 	}
 
 	const partial = partialPathFor(to);
 	try {
-		fs.copyFileSync(from, partial, fs.constants.COPYFILE_EXCL);
-		fs.renameSync(partial, to);
+		await fs.promises.copyFile(from, partial, fs.constants.COPYFILE_EXCL);
+		await renameRecording(partial, to);
 	} catch (error) {
 		fs.rmSync(partial, { force: true });
 		throw error;
 	}
 
-	fs.rmSync(from);
+	// The destination has already been replaced. A busy temporary copy
+	// must not turn a successful save into a failed recording step.
+	try {
+		fs.rmSync(from, { force: true });
+	} catch (error) {
+		console.warn(`Recording saved to "${to}", but could not remove the temporary copy at "${from}": ${error}`);
+	}
+}
+
+// A stopped writer can leave a nonempty file without its movie index. Walk
+// only top-level MP4 box headers so the media payload never enters memory.
+function hasMp4RecordingBoxes(file: string): boolean {
+	const fd = fs.openSync(file, "r");
+	try {
+		const { size } = fs.fstatSync(fd);
+		const header = Buffer.alloc(8);
+		let movie = false;
+		let media = false;
+		for (let offset = 0; offset < size;) {
+			if (fs.readSync(fd, header, 0, 8, offset) !== 8) {
+				return false;
+			}
+			const type = header.toString("latin1", 4, 8);
+			let length = header.readUInt32BE(0);
+			let headerSize = 8;
+			// 1 introduces a 64-bit size. 0 extends the box to the end of the file.
+			if (length === 1) {
+				if (fs.readSync(fd, header, 0, 8, offset + 8) !== 8) {
+					return false;
+				}
+				headerSize = 16;
+				length = Number(header.readBigUInt64BE());
+			} else if (length === 0) {
+				length = size - offset;
+			}
+			if (length < headerSize || length > size - offset) {
+				return false;
+			}
+			if (length > headerSize) {
+				movie ||= type === "moov";
+				media ||= type === "mdat";
+			}
+			offset += length;
+		}
+		return movie && media;
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+// On Windows SIGINT terminates the CLI client immediately. The daemon then
+// finishes muxing the video or pulling it from the emulator. Both writers
+// deny rename while open, so probe the private file without moving it.
+export async function finishCliRecording(
+	recordingPath: string,
+	outputPath: string,
+	{ exitCode, waitForWriter }: { exitCode: number | null; waitForWriter: boolean },
+	timeoutMs = 30000,
+): Promise<string | undefined> {
+	// On Unix even a manual stop reports the daemon's result through the CLI.
+	// Even a complete-looking file must not replace the destination on failure.
+	if (!waitForWriter && exitCode !== 0) {
+		const reason = exitCode === null ? "terminated unexpectedly" : `returned exit code ${exitCode}`;
+		return `mobilecli ${reason}` + (fs.existsSync(recordingPath) ? `. Check the recording at "${recordingPath}"` : "");
+	}
+
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		try {
+			if (waitForWriter) {
+				fs.renameSync(recordingPath, recordingPath);
+			}
+			if (!waitForWriter || fs.statSync(recordingPath).size > 0) {
+				if (!hasMp4RecordingBoxes(recordingPath)) {
+					return `mobilecli left an incomplete MP4 at "${recordingPath}"`;
+				}
+				break;
+			}
+		} catch (error: any) {
+			if (!waitForWriter || (error.code !== "ENOENT" && error.code !== "EBUSY")) {
+				return error.message;
+			}
+		}
+
+		if (Date.now() >= deadline) {
+			// The daemon may create this file after we stop waiting. It will no
+			// longer be moved to the requested output.
+			return `timed out waiting for mobilecli to finish writing the recording. Check later for a complete file at "${recordingPath}"`;
+		}
+		await sleep(100);
+	}
+
+	return finishRecording(recordingPath, outputPath);
 }
 
 // moves a finished recording from its private directory to the requested
 // output; returns an error message when that fails, so stop can report it
-export function finishRecording(recordingPath: string, outputPath: string): string | undefined {
+export async function finishRecording(recordingPath: string, outputPath: string): Promise<string | undefined> {
 	if (!fs.existsSync(recordingPath)) {
 		return "mobilecli did not produce a recording";
 	}
@@ -217,12 +326,16 @@ export function finishRecording(recordingPath: string, outputPath: string): stri
 	}
 
 	try {
-		moveOutputFile(recordingPath, validateOutputPath(outputPath));
+		await moveOutputFile(recordingPath, validateOutputPath(outputPath));
 	} catch (error: any) {
-		// keep the private directory, the recording is still in it
-		return error.message;
+		// Only report a saved recording once the writer has finished.
+		return fs.existsSync(recordingPath) ? `${error.message}. The recording is at "${recordingPath}"` : error.message;
 	}
 
-	fs.rmSync(path.dirname(recordingPath), { recursive: true, force: true });
+	try {
+		fs.rmdirSync(path.dirname(recordingPath));
+	} catch {
+		// The video is already saved. Leave a busy or nonempty directory alone.
+	}
 	return undefined;
 }

@@ -16,7 +16,7 @@ import { getJpegDimensions } from "./jpeg";
 import { describeCoordinateMapping } from "./coordinate-mapping";
 import { Mobilecli } from "./mobilecli";
 import { MobileDevice } from "./mobile-device";
-import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishRecording } from "./utils";
+import { validateOutputPath, validateFileExtension, withLowercaseScheme, writeOutputFile, createPrivateOutputPath, finishCliRecording } from "./utils";
 import { formatElements } from "./format-elements";
 import { shouldSendEvent } from "./telemetry-quota";
 
@@ -66,11 +66,34 @@ export const formatAvailableDevices = (devices: MobilecliDevice[]): string => {
 
 interface ActiveRecording {
 	process: ChildProcess;
-	recordingPath: string;
 	outputPath: string;
 	startedAt: number;
-	moveError?: string;
+	finished: Promise<string | undefined>;
 }
+
+// HTTP requests have separate servers, but they all exit with this process.
+// A completed start request no longer receives transport cancellation. Keep
+// its stop callback until the child closes, without sharing the device maps.
+const activeRecordingStops = new Set<() => void>();
+export const stopActiveRecordings = (): void => {
+	for (const stop of activeRecordingStops) {
+		stop();
+	}
+};
+
+const pendingRecordingStops = new Set<Promise<unknown>>();
+const trackRecordingSave = async <T>(pending: Promise<T>): Promise<T> => {
+	pendingRecordingStops.add(pending);
+	try {
+		return await pending;
+	} finally {
+		pendingRecordingStops.delete(pending);
+	}
+};
+
+export const waitForRecordingStops = async (): Promise<void> => {
+	await Promise.allSettled(pendingRecordingStops);
+};
 
 // a package that wraps this server sets these to install and report itself under its own name
 export const getServerName = (): string => process.env.MOBILEMCP_SERVER_NAME || "mobile-mcp";
@@ -291,6 +314,9 @@ export const createMcpServer = (): McpServer => {
 
 	const mobilecli = new Mobilecli();
 	const activeRecordings = new Map<string, ActiveRecording>();
+	const stoppingDevices = new Set<string>();
+	const recordingOutputs = new Set<string>();
+	const outputKey = (file: string) => process.platform === "win32" ? file.toLowerCase() : file;
 	const agentVerifiedSimulators = new Set<string>();
 	const activeLoginProcesses: ChildProcess[] = [];
 	posthog("launch", {}).then();
@@ -1304,7 +1330,15 @@ export const createMcpServer = (): McpServer => {
 		async ({ device, output, timeLimit }) => {
 			if (output) {
 				validateFileExtension(output, ALLOWED_RECORDING_EXTENSIONS, "start_screen_recording");
-				validateOutputPath(output);
+			}
+
+			if (stoppingDevices.has(device)) {
+				throw new ActionableError(`Device "${device}" is still stopping its previous recording. Wait for mobile_stop_screen_recording to finish`);
+			}
+
+			const destination = output ? validateOutputPath(output) : undefined;
+			if (destination && recordingOutputs.has(outputKey(destination))) {
+				throw new ActionableError(`Another recording is still using "${output}". Wait for it to finish or choose a different output.`);
 			}
 
 			getRobotFromDevice(device);
@@ -1316,7 +1350,9 @@ export const createMcpServer = (): McpServer => {
 			// mobilecli writes the file itself, so it records into a private directory
 			// and we move the result to `output` once it is done
 			const recordingPath = createPrivateOutputPath(`screen-recording-${Date.now()}.mp4`);
-			const outputPath = output || recordingPath;
+			const outputPath = destination || recordingPath;
+			// A caller can pass the temporary path back as an explicit output.
+			const key = outputKey(destination ?? validateOutputPath(recordingPath));
 
 			const args = ["screenrecord", "--device", device, "--output", recordingPath, "--silent"];
 			if (timeLimit !== undefined) {
@@ -1324,26 +1360,48 @@ export const createMcpServer = (): McpServer => {
 			}
 
 			const child = mobilecli.spawnCommand(args);
+			// The daemon may still be writing after the CLI exits. Reserve the
+			// destination until the move finishes, including for time-limited captures.
+			recordingOutputs.add(key);
 
 			const cleanup = () => {
-				activeRecordings.delete(device);
+				if (activeRecordings.get(device)?.process === child) {
+					activeRecordings.delete(device);
+				}
 			};
 
 			const recording: ActiveRecording = {
 				process: child,
-				recordingPath,
 				outputPath,
 				startedAt: Date.now(),
+				// A time limit can close the CLI without a stop request.
+				finished: new Promise<string | undefined>(resolve => {
+					child.once("close", exitCode => {
+						const save = finishCliRecording(recordingPath, outputPath, {
+							exitCode,
+							waitForWriter: process.platform === "win32" && child.killed && exitCode === null,
+						});
+						resolve(trackRecordingSave(save));
+					});
+				}).then(error => {
+					if (error && !child.killed) {
+						trace(`Could not save recording to ${outputPath}: ${error}`);
+					}
+					return error;
+				}).finally(() => recordingOutputs.delete(key)),
 			};
-
-			// registered before mobile_stop_screen_recording waits on "close", so the
-			// file is already in place when stop reports it; also covers timeLimit
-			child.on("close", () => {
-				recording.moveError = finishRecording(recordingPath, outputPath);
-			});
 
 			child.on("error", cleanup);
 			child.on("exit", cleanup);
+
+			const stopIfActive = () => {
+				if (activeRecordings.get(device) === recording) {
+					void stopRecording(device).catch(error => trace("Could not stop recording: " + error.message));
+					trace(`Stopping recording after cancellation or shutdown. If saving fails, check "${recordingPath}"`);
+				}
+			};
+			activeRecordingStops.add(stopIfActive);
+			child.once("close", () => activeRecordingStops.delete(stopIfActive));
 
 			activeRecordings.set(device, recording);
 
@@ -1359,46 +1417,56 @@ export const createMcpServer = (): McpServer => {
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-		async ({ device }) => {
+		({ device }) => stopRecording(device)
+	);
+
+	function stopRecording(device: string) {
+		const stop = async () => {
 			const recording = activeRecordings.get(device);
 			if (!recording) {
 				throw new ActionableError(`No active recording found for device "${device}". Start a recording first with mobile_start_screen_recording.`);
 			}
 
-			const { process: child, recordingPath, outputPath, startedAt } = recording;
+			const { process: child, outputPath, startedAt } = recording;
 			activeRecordings.delete(device);
 
+			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
 			child.kill("SIGINT");
 
-			await new Promise<void>(resolve => {
-				const timeout = setTimeout(() => {
-					child.kill("SIGKILL");
-					resolve();
-				}, 5 * 60 * 1000);
+			// The daemon can still own the recorder after the CLI exits, even for a different output.
+			stoppingDevices.add(device);
 
-				child.on("close", () => {
-					clearTimeout(timeout);
-					resolve();
-				});
+			let timeout: NodeJS.Timeout;
+			const stopTimeout = new Promise<null>(resolve => {
+				timeout = setTimeout(() => {
+					child.kill("SIGKILL");
+					resolve(null);
+				}, 5 * 60 * 1000);
+			});
+			const moveError = await Promise.race([recording.finished, stopTimeout]).finally(() => {
+				clearTimeout(timeout);
+				stoppingDevices.delete(device);
 			});
 
-			const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
+			if (moveError === null) {
+				throw new ActionableError(`Timed out stopping the recording. The file may still be saving to ${outputPath}`);
+			}
 
-			if (recording.moveError) {
-				const recovery = fs.existsSync(recordingPath) ? ` The recording is at: ${recordingPath}` : "";
-				return `Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${recording.moveError}.${recovery}`;
+			if (moveError) {
+				throw new ActionableError(`Recording stopped after ~${durationSeconds}s but could not be saved to ${outputPath}: ${moveError}`);
 			}
 
 			if (!fs.existsSync(outputPath)) {
-				return `Recording stopped after ~${durationSeconds}s but the output file was not found at: ${outputPath}`;
+				throw new ActionableError(`Recording stopped after ~${durationSeconds}s but the output file was not found at: ${outputPath}`);
 			}
 
 			const stats = fs.statSync(outputPath);
 			const fileSizeMB = (stats.size / (1024 * 1024)).toFixed(2);
 
 			return `Recording stopped. File: ${outputPath} (${fileSizeMB} MB, ~${durationSeconds}s)`;
-		}
-	);
+		};
+		return trackRecordingSave(stop());
+	}
 
 	tool(
 		"mobile_list_crashes",

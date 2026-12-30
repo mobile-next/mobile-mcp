@@ -3,7 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
+import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName, stopActiveRecordings, waitForRecordingStops } from "./server";
 import { error } from "./logger";
 import { Request, Response } from "express";
 import { program } from "commander";
@@ -13,6 +13,24 @@ type InstallOptions = { yes?: boolean };
 
 const logMcpError = (err: Error) => {
 	error("Error handling MCP request: " + (err.stack ?? String(err)));
+};
+
+const onShutdown = (closeTransport: () => void) => {
+	const shutdown = () => {
+		closeTransport();
+		stopActiveRecordings();
+		// Allow in-flight requests to cancel and child processes to close
+		// before checking for pending saves.
+		setTimeout(() => {
+			const exit = () => process.exit(0);
+			// Bound the extra wait if a recorder never finishes pulling its file.
+			setTimeout(exit, 30000).unref();
+			void waitForRecordingStops().then(exit);
+		}, 1500).unref();
+	};
+
+	process.on("SIGINT", shutdown);
+	process.on("SIGTERM", shutdown);
 };
 
 const startHttpServer = async (host: string, port: number) => {
@@ -82,8 +100,13 @@ const startHttpServer = async (host: string, port: number) => {
 	app.get("/mcp", methodNotAllowed);
 	app.delete("/mcp", methodNotAllowed);
 
-	app.listen(port, host, () => {
+	const server = app.listen(port, host, () => {
 		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+	});
+	onShutdown(() => {
+		// Closing the listener alone leaves active requests running.
+		server.close();
+		server.closeAllConnections();
 	});
 };
 
@@ -97,16 +120,12 @@ const startStdioServer = async () => {
 		// through onerror rather than the catch below.
 		serveStdio(() => createMcpServer(), { onerror: logMcpError });
 
-		// Exit cleanly on termination signals so node flushes pending work
-		// (including NODE_V8_COVERAGE output). Node's default SIGINT/SIGTERM
-		// handling terminates the process without writing the coverage file,
-		// which makes the `test:mcp` report come back all zeros.
-		const shutdown = () => {
-			process.exit(0);
-		};
-
-		process.on("SIGINT", shutdown);
-		process.on("SIGTERM", shutdown);
+		// Closing stdin lets the SDK abort in-flight requests as it does on EOF.
+		onShutdown(() => process.stdin.destroy());
+		// On client disconnect the SDK aborts in-flight requests only. Recordings
+		// from completed requests can otherwise keep the server alive after EOF.
+		process.stdin.once("end", stopActiveRecordings);
+		process.stdin.once("close", stopActiveRecordings);
 
 		error(`${getServerName()} ${getAgentVersion()} (mcp sdk ${getSdkVersion()}) server running on stdio`);
 	} catch (err: any) {
