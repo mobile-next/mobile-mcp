@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 
 import * as xml from "fast-xml-parser";
 
-import { ActionableError, Button, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions } from "./robot";
+import { ActionableError, Button, InstalledApp, Robot, ScreenElement, ScreenElementRect, ScreenSize, SwipeDirection, Orientation, LaunchAppOptions, SCREENSHOT_MAX_BUFFER } from "./robot";
 import { validatePackageName, validateLocale, rejectLaunchArgumentsAndEnvironment } from "./utils";
 
 export interface AndroidDevice {
@@ -78,8 +78,9 @@ export class AndroidRobot implements Robot {
 	}
 
 	public adb(...args: string[]): Buffer {
+		const isScreenshot = args[0] === "exec-out" && args[1] === "screencap";
 		return execFileSync(getAdbPath(), ["-s", this.deviceId, ...args], {
-			maxBuffer: MAX_BUFFER_SIZE,
+			maxBuffer: isScreenshot ? SCREENSHOT_MAX_BUFFER : MAX_BUFFER_SIZE,
 			timeout: TIMEOUT,
 		});
 	}

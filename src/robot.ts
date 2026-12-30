@@ -66,6 +66,9 @@ export interface ClipRegion {
 	height: number;
 }
 
+// A full-size PNG can exceed 8 MiB. Allow room for a 3840x2160 RGBA frame.
+export const SCREENSHOT_MAX_BUFFER = 32 * 1024 * 1024;
+
 export interface ScreenshotOptions {
 	format?: "png" | "jpeg";
 	quality?: number;
