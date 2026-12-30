@@ -280,12 +280,34 @@ test.describe("utils", () => {
 		});
 	});
 
+	// The output helpers accept paths under os.tmpdir() even when Playwright's
+	// --output directory is outside the project.
+	const useTempDirectory = () => {
+		let dir: string;
+		test.beforeEach(() => {
+			dir = fs.mkdtempSync(path.join(os.tmpdir(), "mobile-mcp-"));
+		});
+		test.afterEach(() => {
+			fs.rmSync(dir, { recursive: true, force: true });
+		});
+		return (name: string) => path.join(dir, name);
+	};
+
+	const linkForTest = (target: string, link: string) => {
+		try {
+			fs.symlinkSync(target, link);
+		} catch (error: any) {
+			if (process.platform === "win32" && error.code === "EPERM") {
+				test.skip(true, "creating a symlink requires additional privileges");
+			}
+			throw error;
+		}
+	};
+
 	// a link can be planted at the output path, before or after validateOutputPath,
 	// so the write must replace whatever is there instead of writing through it
 	test.describe("writeOutputFile", () => {
-		test.skip(process.platform === "win32", "creating a symlink needs elevated rights on windows");
-
-		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
+		const uniqueTempPath = useTempDirectory();
 
 		const expectRegularFileWith = (filePath: string, content: string) => {
 			expect(fs.lstatSync(filePath).isSymbolicLink()).toBe(false);
@@ -299,7 +321,7 @@ test.describe("utils", () => {
 			fs.writeFileSync(victim, "ORIGINAL");
 			try {
 				validateOutputPath(output);
-				fs.symlinkSync(victim, output);
+				linkForTest(victim, output);
 
 				writeOutputFile(output, "OVERWRITTEN");
 
@@ -343,6 +365,7 @@ test.describe("utils", () => {
 		const permissionsOf = (filePath: string): number => fs.statSync(filePath).mode & 0o777;
 
 		test("should keep the permissions of the file it replaces", () => {
+			test.skip(process.platform === "win32", "requires POSIX file modes");
 			const output = uniqueTempPath("existing-mode.log");
 			fs.writeFileSync(output, "OLD");
 			fs.chmodSync(output, 0o640);
@@ -355,6 +378,7 @@ test.describe("utils", () => {
 		});
 
 		test("should create a new file readable only by its owner", () => {
+			test.skip(process.platform === "win32", "requires POSIX file modes");
 			const output = uniqueTempPath("new-mode.log");
 			try {
 				writeOutputFile(output, "NEW");
@@ -390,9 +414,7 @@ test.describe("utils", () => {
 	// screen recordings are written by mobilecli, so they land in a private
 	// directory first and are moved to the requested output afterwards
 	test.describe("moveOutputFile", () => {
-		test.skip(process.platform === "win32", "creating a symlink needs elevated rights on windows");
-
-		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
+		const uniqueTempPath = useTempDirectory();
 
 		test("should not move a recording through a symlink planted at the output path", () => {
 			const victim = uniqueTempPath("victim.txt");
@@ -400,7 +422,7 @@ test.describe("utils", () => {
 			const output = uniqueTempPath("output.mp4");
 			fs.writeFileSync(victim, "ORIGINAL");
 			fs.writeFileSync(recording, "VIDEO");
-			fs.symlinkSync(victim, output);
+			linkForTest(victim, output);
 			try {
 				moveOutputFile(recording, output);
 
@@ -431,7 +453,7 @@ test.describe("utils", () => {
 	});
 
 	test.describe("finishRecording", () => {
-		const uniqueTempPath = (name: string): string => path.join(os.tmpdir(), `mobile-mcp-${process.pid}-${Date.now()}-${name}`);
+		const uniqueTempPath = useTempDirectory();
 
 		// rename fails with EXDEV when the private directory and the output live on
 		// different filesystems; simulate that and a copy that fails halfway
