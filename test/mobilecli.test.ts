@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, expect } from "@playwright/test";
@@ -80,6 +80,27 @@ test.describe("mobilecli", () => {
 			// Version should be in format like "0.0.45" or similar
 			const versionPattern = /^\d+\.\d+\.\d+/;
 			expect(version, `Version "${version}" should match pattern X.Y.Z`).toMatch(versionPattern);
+		});
+
+		test("should run mobilecli from a Windows path longer than MAX_PATH", () => {
+			test.skip(process.platform !== "win32", "Windows executable paths only");
+			const root = mkdtempSync(join(tmpdir(), "mobilecli-long-"));
+			const cwd = process.cwd();
+			const relative = join("a".repeat(120), "b".repeat(120), "mobilecli.exe");
+			const binary = join(root, relative);
+			try {
+				mkdirSync(dirname(binary), { recursive: true });
+				withMobilecliPath("", () => copyFileSync((Mobilecli as any).getMobilecliPath(), binary));
+				process.chdir(root);
+				for (const executable of [binary, relative]) {
+					withMobilecliPath(executable, () => {
+						expect(new Mobilecli().getVersion()).toMatch(/^\d+\.\d+\.\d+/);
+					});
+				}
+			} finally {
+				process.chdir(cwd);
+				rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+			}
 		});
 
 		test("should return failed when MOBILECLI_PATH points to invalid location", () => {

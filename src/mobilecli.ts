@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, sep, toNamespacedPath } from "node:path";
 import { execFileSync, spawn, ChildProcess } from "node:child_process";
 import { ActionableError } from "./robot";
 
@@ -77,8 +77,14 @@ export class Mobilecli {
 	constructor() { }
 
 	private getPath(): string {
-		if (!this.path) {
-			this.path = Mobilecli.getMobilecliPath();
+		this.path ??= Mobilecli.getMobilecliPath();
+		// Leave bare commands on PATH. For relative paths, the working directory
+		// and unnormalized components like ".\" count towards MAX_PATH on Windows.
+		if (process.platform === "win32" && /[\\/]/.test(this.path)) {
+			const length = isAbsolute(this.path) ? this.path.length : process.cwd().length + 1 + this.path.length;
+			if (length >= 260) {
+				return toNamespacedPath(this.path);
+			}
 		}
 		return this.path;
 	}
