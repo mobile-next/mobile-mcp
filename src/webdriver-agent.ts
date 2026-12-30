@@ -22,6 +22,12 @@ export interface SourceTree {
 	value: SourceTreeElement;
 }
 
+const hardwareButtonNames = new Map([
+	["HOME", "home"],
+	["VOLUME_UP", "volumeup"],
+	["VOLUME_DOWN", "volumedown"],
+]);
+
 export class WebDriverAgent {
 
 	constructor(private readonly host: string, private readonly port: number) {
@@ -62,16 +68,23 @@ export class WebDriverAgent {
 		return json.value.sessionId;
 	}
 
-	public async deleteSession(sessionId: string) {
+	public async deleteSession(sessionId: string, signal?: AbortSignal) {
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const response = await fetch(url, { method: "DELETE" });
+		const response = await fetch(url, { method: "DELETE", signal });
 		return response.json();
 	}
 
 	public async withinSession(fn: (url: string) => Promise<any>) {
 		const sessionId = await this.createSession();
 		const url = `http://${this.host}:${this.port}/session/${sessionId}`;
-		const result = await fn(url);
+		let result;
+		try {
+			result = await fn(url);
+		} catch (error) {
+			// Bound cleanup so an unresponsive agent cannot hold up the original error.
+			await this.deleteSession(sessionId, AbortSignal.timeout(2000)).catch(() => undefined);
+			throw error;
+		}
 		await this.deleteSession(sessionId);
 		return result;
 	}
@@ -102,8 +115,7 @@ export class WebDriverAgent {
 
 	public async sendKeys(keys: string) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/wda/keys`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "wda/keys", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -114,42 +126,51 @@ export class WebDriverAgent {
 	}
 
 	public async pressButton(button: string) {
-		const _map = {
-			"HOME": "home",
-			"VOLUME_UP": "volumeup",
-			"VOLUME_DOWN": "volumedown",
-		};
-
 		if (button === "ENTER") {
 			await this.sendKeys("\n");
 			return;
 		}
 
-		// Type assertion to check if button is a key of _map
-		if (!(button in _map)) {
+		const name = hardwareButtonNames.get(button);
+		if (!name) {
 			throw new ActionableError(`Button "${button}" is not supported`);
 		}
 
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/wda/pressButton`;
-			const response = await fetch(url, {
+			const response = await this.performAction(sessionUrl, "wda/pressButton", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify({
-					name: button,
-				}),
+				body: JSON.stringify({ name }),
 			});
 
 			return response.json();
 		});
 	}
 
+	private async performAction(sessionUrl: string, path: "actions" | "wda/keys" | "wda/pressButton" | "orientation" | "url", options: RequestInit): Promise<Response> {
+		const controller = new AbortController();
+		const response = await fetch(`${sessionUrl}/${path}`, { ...options, signal: controller.signal });
+		if (!response.ok) {
+			// The agent already rejected the action. Don't let an incomplete error body delay session cleanup indefinitely.
+			const timer = setTimeout(() => controller.abort(), 2000);
+			const text = await response.text().catch(() => "").finally(() => clearTimeout(timer));
+			let message: unknown;
+			try {
+				message = JSON.parse(text)?.value?.message;
+			} catch {
+				message = text.trim();
+			}
+			const detail = typeof message === "string" && message ? ` ${message}` : "";
+			throw new ActionableError(`WebDriver ${path} request failed: ${response.status}${detail}`);
+		}
+		return response;
+	}
+
 	public async tap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -175,8 +196,7 @@ export class WebDriverAgent {
 
 	public async doubleTap(x: number, y: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -208,8 +228,7 @@ export class WebDriverAgent {
 
 	public async longPress(x: number, y: number, duration: number) {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/actions`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -285,7 +304,7 @@ export class WebDriverAgent {
 
 	public async openUrl(url: string): Promise<void> {
 		await this.withinSession(async sessionUrl => {
-			await fetch(`${sessionUrl}/url`, {
+			await this.performAction(sessionUrl, "url", {
 				method: "POST",
 				body: JSON.stringify({ url }),
 			});
@@ -334,8 +353,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -356,11 +374,6 @@ export class WebDriverAgent {
 					]
 				}),
 			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
 
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
@@ -395,8 +408,7 @@ export class WebDriverAgent {
 					throw new ActionableError(`Swipe direction "${direction}" is not supported`);
 			}
 
-			const url = `${sessionUrl}/actions`;
-			const response = await fetch(url, {
+			await this.performAction(sessionUrl, "actions", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -418,11 +430,6 @@ export class WebDriverAgent {
 				}),
 			});
 
-			if (!response.ok) {
-				const errorText = await response.text();
-				throw new ActionableError(`WebDriver actions request failed: ${response.status} ${errorText}`);
-			}
-
 			// Clear actions to ensure they complete
 			await fetch(`${sessionUrl}/actions`, {
 				method: "DELETE",
@@ -432,8 +439,7 @@ export class WebDriverAgent {
 
 	public async setOrientation(orientation: Orientation): Promise<void> {
 		await this.withinSession(async sessionUrl => {
-			const url = `${sessionUrl}/orientation`;
-			await fetch(url, {
+			await this.performAction(sessionUrl, "orientation", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
