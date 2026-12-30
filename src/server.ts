@@ -306,6 +306,44 @@ export const createMcpServer = (): McpServer => {
 		}
 	};
 
+	// Legacy Android clients use adb serials. Only translate at the mobilecli
+	// boundary: stop still needs the original key, and emulator ports get reused.
+	const mobilecliDeviceId = (device: string): string => {
+		if (process.env.MOBILEMCP_LEGACY_ROBOT !== "1" || !/^emulator-\d+$/.test(device)) {
+			return device;
+		}
+
+		const { devices } = mobilecli.getDevices({ platform: "android", type: "emulator" }).data;
+		const online = devices.filter(d => d.state === "online");
+		let id = online.some(d => d.id === device) ? device : "";
+		let diagnostic = "";
+		if (!id) {
+			// Display names may have spaces in place of underscores. Read the raw
+			// AVD name from this serial, including the property used on older images.
+			const robot = new AndroidRobot(device);
+			for (const key of ["ro.boot.qemu.avd_name", "ro.kernel.qemu.avd_name"]) {
+				try {
+					id = robot.silentAdb("shell", "getprop", key).toString().trim();
+					if (id) {
+						break;
+					}
+				} catch (error: any) {
+					diagnostic = error.stderr?.toString().trim() || error.message;
+					// Don't repeat a timeout or spawn failure for the same adb binary.
+					if (error.code) {
+						break;
+					}
+				}
+			}
+		}
+
+		if (!id || online.filter(d => d.id === id).length !== 1) {
+			const reason = diagnostic && !id ? ` ${diagnostic}.` : "";
+			throw new ActionableError(`Cannot match "${device}" to a unique online emulator in mobilecli.${reason} Check mobile_list_available_devices`);
+		}
+		return id;
+	};
+
 	// cache per device id, saves ~0.2s (mobilecli --version + devices) on every tool call
 	const robotCache = new Map<string, Robot>();
 
@@ -1313,12 +1351,13 @@ export const createMcpServer = (): McpServer => {
 				throw new ActionableError(`Device "${device}" is already being recorded. Stop the current recording first with mobile_stop_screen_recording.`);
 			}
 
+			const cliId = mobilecliDeviceId(device);
 			// mobilecli writes the file itself, so it records into a private directory
 			// and we move the result to `output` once it is done
 			const recordingPath = createPrivateOutputPath(`screen-recording-${Date.now()}.mp4`);
 			const outputPath = output || recordingPath;
 
-			const args = ["screenrecord", "--device", device, "--output", recordingPath, "--silent"];
+			const args = ["screenrecord", "--device", cliId, "--output", recordingPath, "--silent"];
 			if (timeLimit !== undefined) {
 				args.push("--time-limit", String(timeLimit));
 			}
@@ -1410,7 +1449,7 @@ export const createMcpServer = (): McpServer => {
 		{ readOnlyHint: true, openWorldHint: true },
 		async ({ device }) => {
 			ensureMobilecliAvailable();
-			const response = mobilecli.crashesList(device);
+			const response = mobilecli.crashesList(mobilecliDeviceId(device));
 			return JSON.stringify(response.data);
 		}
 	);
@@ -1426,7 +1465,7 @@ export const createMcpServer = (): McpServer => {
 		{ readOnlyHint: true, openWorldHint: true },
 		async ({ device, id }) => {
 			ensureMobilecliAvailable();
-			const response = mobilecli.crashesGet(device, id);
+			const response = mobilecli.crashesGet(mobilecliDeviceId(device), id);
 			return response.data.content;
 		}
 	);
