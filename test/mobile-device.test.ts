@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { EventEmitter } from "node:events";
+import { mock } from "node:test";
 
 import { MobileDevice } from "../src/mobile-device";
 import { ActionableError, ScreenshotOptions } from "../src/robot";
@@ -480,6 +481,101 @@ test.describe("MobileDevice", () => {
 			child.stderr.emit("data", Buffer.from("no such device"));
 
 			await expect(pending).rejects.toThrow("no such device");
+		});
+
+		test("stops collecting at the deadline even if the CLI keeps waiting for the daemon", async () => {
+			const { device, child } = createMockLogStream(null);
+			const signals: string[] = [];
+			child.kill = (signal = "SIGTERM") => {
+				child.killed = true;
+				signals.push(signal);
+				if (signal === "SIGKILL") {
+					child.emit("close", null);
+				}
+			};
+			mock.timers.enable({ apis: ["setTimeout"] });
+			try {
+				const pending = device.getLogs(8, ["tag=Probe"], 1000, "total");
+				child.stdout.emit("data", Buffer.from('{"message":"first"}\n'));
+				mock.timers.tick(1000);
+				expect(signals).toEqual(["SIGTERM"]);
+				child.stdout.emit("data", Buffer.from('{"message":"late"}\n'));
+				mock.timers.tick(1000);
+				expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+				expect(await pending).toBe('{"message":"first"}');
+			} finally {
+				mock.timers.reset();
+			}
+		});
+
+		test("a full log capture does not wait for a stalled daemon to finish", async () => {
+			const { device, child } = createMockLogStream(null);
+			mock.timers.enable({ apis: ["setTimeout"] });
+			try {
+				const pending = device.getLogs(2, ["tag=Probe"], 20000, "total");
+				child.stdout.emit("data", Buffer.from('{"message":"one\\nline"}\n{"mess'));
+				mock.timers.tick(3000);
+				expect(child.killed).toBe(false);
+				child.stdout.emit("data", Buffer.from('age":"two"}\n'));
+				mock.timers.tick(1000);
+				expect(child.killed).toBe(true);
+				expect(await pending).toBe('{"message":"one\\nline"}\n{"message":"two"}');
+			} finally {
+				mock.timers.reset();
+			}
+		});
+
+		test("a full chunk near the deadline does not extend the capture", async () => {
+			const { device, child } = createMockLogStream(null);
+			mock.timers.enable({ apis: ["setTimeout"] });
+			try {
+				const pending = device.getLogs(2, [], 2000, "total");
+				mock.timers.tick(1900);
+				child.stdout.emit("data", Buffer.from('{"n":1}\n{"n":2}\n{"n":3}\n'));
+				child.stdout.emit("data", Buffer.from('{"n":4}\n'));
+				mock.timers.tick(100);
+				expect(child.killed).toBe(true);
+				expect(await pending).toBe('{"n":1}\n{"n":2}');
+			} finally {
+				mock.timers.reset();
+			}
+		});
+
+		for (const afterStop of [false, true]) {
+			test(`a CLI error after the last log entry fails the capture ${afterStop ? "after" : "before"} SIGTERM`, async () => {
+				const { device, child } = createMockLogStream(null);
+				child.kill = () => { child.killed = true; };
+				mock.timers.enable({ apis: ["setTimeout"] });
+				try {
+					const pending = device.getLogs(1, [], 30000);
+					child.stdout.emit("data", Buffer.from('{"message":"one"}\n'));
+					if (afterStop) {
+						mock.timers.tick(1000);
+					}
+					expect(child.killed).toBe(afterStop);
+					child.stderr.emit("data", Buffer.from("log transport failed"));
+					child.emit("close", 1);
+					await expect(pending).rejects.toThrow("log transport failed");
+				} finally {
+					mock.timers.reset();
+				}
+			});
+		}
+
+		test("a sparse match does not extend the capture deadline", async () => {
+			const { device, child } = createMockLogStream(null);
+			mock.timers.enable({ apis: ["setTimeout"] });
+			try {
+				const pending = device.getLogs(8, ["tag=ActivityManager"], 20000, "total");
+				mock.timers.tick(18000);
+				child.stdout.emit("data", Buffer.from('{"message":"one"}\n{"mess'));
+				expect(child.killed).toBe(false);
+				mock.timers.tick(2000);
+				expect(child.killed).toBe(true);
+				expect(await pending).toBe('{"message":"one"}');
+			} finally {
+				mock.timers.reset();
+			}
 		});
 	});
 });
