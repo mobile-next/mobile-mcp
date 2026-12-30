@@ -101,23 +101,68 @@ export class AndroidRobot implements Robot {
 			.map(line => line.substring("feature:".length));
 	}
 
-	public async getScreenSize(): Promise<ScreenSize> {
-		const screenSize = this.adb("shell", "wm", "size")
-			.toString()
-			.split(" ")
-			.pop();
+	private getCurrentDisplaySize(): string | undefined {
+		// wm size uses the natural orientation even when the foreground app is rotated.
+		try {
+			const displays = this.silentAdb("shell", "dumpsys", "window", "displays").toString();
+			// Older Android releases omit the display id from DisplayInfo. The
+			// header identifies the display, and cur= includes rotation and overrides.
+			const size = displays.match(/^\s*Display: mDisplayId=0\b.*\s+init=.*?\s+cur=([1-9]\d*x[1-9]\d*)\b/m);
+			if (size) {
+				return size[1];
+			}
 
-		if (!screenSize) {
+			const current = displays.match(/^\s*mDisplayInfo=DisplayInfo\{.*?\bdisplayId 0,.*?\breal ([1-9]\d*) x ([1-9]\d*)\b/m);
+			if (current) {
+				return `${current[1]}x${current[2]}`;
+			}
+		} catch {
+			// Some devices restrict dumpsys. Let the caller use its fallback.
+		}
+		return undefined;
+	}
+
+	private isQuarterTurn(): boolean {
+		const rotation = this.adb("shell", "settings", "get", "system", "user_rotation").toString().trim();
+		return rotation === "1" || rotation === "3";
+	}
+
+	private getNaturalDisplaySize(): { width: number; height: number } {
+		// The last size is the override, if present. Both are in the natural orientation.
+		const size = this.adb("shell", "wm", "size").toString().match(/(?:^|[\s:])([1-9]\d*)x([1-9]\d*)\s*$/);
+		if (!size) {
 			throw new Error("Failed to get screen size");
 		}
+		return { width: Number(size[1]), height: Number(size[2]) };
+	}
 
+	private getDisplayDimensions(): { width: number; height: number } {
+		const current = this.getCurrentDisplaySize();
+		if (current) {
+			const [width, height] = current.split("x").map(Number);
+			return { width, height };
+		}
+
+		const { width, height } = this.getNaturalDisplaySize();
+		try {
+			// With auto-rotation on, user_rotation can be a stale lock preference.
+			if (this.isQuarterTurn() && this.adb("shell", "settings", "get", "system", "accelerometer_rotation").toString().trim() === "0") {
+				return { width: height, height: width };
+			}
+		} catch {
+			// Keep wm size when rotation settings are restricted.
+		}
+		return { width, height };
+	}
+
+	public async getScreenSize(): Promise<ScreenSize> {
+		const { width, height } = this.getDisplayDimensions();
 		const screenDensity = this.adb("shell", "wm", "density")
 			.toString()
 			.split(" ")
 			.pop();
 
 		const scale = screenDensity ? +screenDensity / 160 : 1;
-		const [width, height] = screenSize.split("x").map(Number);
 		return { width, height, scale };
 	}
 
@@ -472,17 +517,98 @@ export class AndroidRobot implements Robot {
 		await this.tap(x, y);
 	}
 
-	public async setOrientation(orientation: Orientation): Promise<void> {
-		const value = orientation === "portrait" ? 0 : 1;
+	private getRotationUser(): string {
+		const user = this.adb("shell", "am", "get-current-user").toString().trim();
+		if (/^\d+$/.test(user)) {
+			return user;
+		}
+		// Android 6 lacks get-current-user and settings defaults to the owner.
+		if (user.includes("unknown command 'get-current-user'")) {
+			// After force-stop Android can resume the launcher without a focused activity.
+			// Never choose between conflicting users during a transition.
+			const records = this.adb("shell", "dumpsys", "activity", "activities", "|", "grep", "-e", "mFocusedActivity", "-e", "mResumedActivity").toString().trim();
+			const users = records.split(/\r*\n/).map(line => line.trim().match(/^m(?:Focused|Resumed)Activity: ActivityRecord\{\S+ u(\d+) /)?.[1]);
+			const [first] = users;
+			if (first && users.every(id => id === first)) {
+				return first;
+			}
+		}
+		throw new ActionableError("Cannot determine the Android user for the rotation lock");
+	}
 
-		// disable auto-rotation prior to setting the orientation
-		this.adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
-		this.adb("shell", "content", "insert", "--uri", "content://settings/system", "--bind", "name:s:user_rotation", "--bind", `value:i:${value}`);
+	private getRotationLock(user: string): { auto: string; angle: string } {
+		const settings = this.adb("shell", `settings --user ${user} get system accelerometer_rotation; settings --user ${user} get system user_rotation`).toString().trim();
+		const match = settings.match(/^([01]|null)\s+([0-3]|null)$/);
+		if (!match) {
+			throw new ActionableError("Failed to read the Android rotation lock");
+		}
+		return { auto: match[1], angle: match[2] };
+	}
+
+	public async setOrientation(orientation: Orientation): Promise<void> {
+		// Rotation 0 means the natural orientation, which can be landscape on tablets.
+		const { width, height } = this.getNaturalDisplaySize();
+		const natural = width > height ? "landscape" : "portrait";
+		const value = orientation === natural ? 0 : 1;
+
+		const user = this.getRotationUser();
+		// During a user switch, even a write with --user can also affect the
+		// incoming account on Android 11. Keep recovery pinned to the original.
+		const checkUser = () => {
+			if (this.getRotationUser() !== user) {
+				throw new ActionableError("The Android user changed while setting the rotation lock");
+			}
+		};
+		const before = this.getRotationLock(user);
+		checkUser();
+		try {
+			if (before.auto !== "0") {
+				this.adb("shell", "settings", "--user", user, "put", "system", "accelerometer_rotation", "0");
+				const disabled = this.getRotationLock(user);
+				if (disabled.auto !== "0") {
+					throw new ActionableError("Android did not disable Auto-rotate");
+				}
+				if (disabled.angle !== before.angle) {
+					throw new ActionableError("The rotation angle changed while disabling Auto-rotate");
+				}
+				checkUser();
+			}
+			if (before.angle === String(value)) {
+				return;
+			}
+			this.adb("shell", "settings", "--user", user, "put", "system", "user_rotation", String(value));
+			const lock = this.getRotationLock(user);
+			if (lock.auto !== "0" || lock.angle !== String(value)) {
+				throw new ActionableError("Android did not apply the requested rotation lock");
+			}
+		} catch (error) {
+			if (before.auto !== "1") {
+				throw error;
+			}
+			// Undo only our first write. A different angle could be a newer user choice.
+			try {
+				const current = this.getRotationLock(user);
+				if (current.auto === "0" && current.angle === before.angle) {
+					this.adb("shell", "settings", "--user", user, "put", "system", "accelerometer_rotation", "1");
+					if (this.getRotationLock(user).auto !== "1") {
+						throw new Error("Auto-rotate is still off");
+					}
+				}
+			} catch {
+				throw new ActionableError(`${error instanceof Error ? error.message : error}. Could not confirm that Auto-rotate was restored`);
+			}
+			throw error;
+		}
 	}
 
 	public async getOrientation(): Promise<Orientation> {
-		const rotation = this.adb("shell", "settings", "get", "system", "user_rotation").toString().trim();
-		return rotation === "0" ? "portrait" : "landscape";
+		try {
+			const { width, height } = this.getDisplayDimensions();
+			return width > height ? "landscape" : "portrait";
+		} catch {
+			// If even wm size is unavailable, assume a portrait-natural device.
+			return this.isQuarterTurn() ? "landscape" : "portrait";
+		}
 	}
 
 	private async getUiAutomatorDump(): Promise<string> {
