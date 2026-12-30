@@ -145,6 +145,61 @@ export class AndroidRobot implements Robot {
 			.map(line => line.substring("package:".length));
 	}
 
+	// Android 6 and earlier lack cmd package. Keep the old launcher there, but undo
+	// monkey's rotation reset even when it fails or the setting was originally absent.
+	private launchWithMonkey(packageName: string): void {
+		// On Android 6, monkey starts as the owner but thaws rotation for the foreground user.
+		// After force-stop the launcher can be resumed with no mFocusedActivity.
+		// Require every available foreground record to identify the owner.
+		const foreground = this.silentAdb("shell", "dumpsys", "activity", "activities", "|", "grep", "-e", "mFocusedActivity", "-e", "mResumedActivity").toString().trim();
+		if (!foreground.split(/\r*\n/).every(line => /^m(?:Focused|Resumed)Activity: ActivityRecord\{\S+ u0 /.test(line.trim()))) {
+			throw new ActionableError("Cannot safely launch apps with monkey unless the Android owner is in the foreground");
+		}
+
+		const read = (key: string) => this.silentAdb("shell", "settings", "get", "system", key).toString().trim();
+		const rotation = ["user_rotation", "accelerometer_rotation"].map(key => {
+			try {
+				const value = read(key);
+				if (/^(?:[0-3]|null)$/.test(value)) {
+					return { key, value };
+				}
+			} catch (error) {
+				// A failed read and an invalid value both make it unsafe to launch.
+			}
+			throw new ActionableError(`Cannot read Android setting ${key}. Check ADB access before launching the app.`);
+		});
+
+		let launched = false;
+		try {
+			const output = this.silentAdb("shell", "monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1").toString();
+			launched = output.includes("Events injected: 1");
+		} catch (error) {
+			// Even a failed monkey invocation can change rotation.
+		}
+
+		// Older versions of settings can exit successfully after a failed write.
+		const failed = rotation.filter(({ key, value }) => {
+			try {
+				if (value === "null") {
+					this.silentAdb("shell", "settings", "delete", "system", key);
+				} else {
+					this.silentAdb("shell", "settings", "put", "system", key, value);
+				}
+				return read(key) !== value;
+			} catch (error) {
+				return true;
+			}
+		});
+
+		if (failed.length) {
+			const status = launched ? "Launched" : "Failed launching";
+			throw new ActionableError(`${status} "${packageName}". Could not restore Android settings: ${failed.map(item => item.key).join(", ")}. Check screen rotation on the device.`);
+		}
+		if (!launched) {
+			throw new Error("Monkey failed to launch the app");
+		}
+	}
+
 	public async launchApp(packageName: string, options: LaunchAppOptions = {}): Promise<void> {
 		validatePackageName(packageName);
 		rejectLaunchArgumentsAndEnvironment(options);
@@ -160,8 +215,45 @@ export class AndroidRobot implements Robot {
 		}
 
 		try {
-			this.silentAdb("shell", "monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1");
+			// monkey releases the user's rotation lock on exit. Start a launcher activity directly instead.
+			const intent = ["-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"];
+			const result = this.silentAdb("shell", "cmd", "package", "query-activities", "--components", ...intent, "-p", packageName).toString();
+			if (result.includes("cmd: not found")) {
+				return this.launchWithMonkey(packageName);
+			}
+			// Package Manager also lists private and permission-protected aliases.
+			// Only retry a definite rejection, never an ambiguous failure such as a timeout.
+			const accessDenied = /Permission Denial: starting Intent.* (?:not exported from uid |requires \w+(?:\.\w+)+\r?$)/m;
+			for (const line of result.split("\n")) {
+				const component = line.trim();
+				if (!component.startsWith(`${packageName}/`)) {
+					continue;
+				}
+
+				const activity = this.escapeShellText(component);
+				let output: string;
+				try {
+					output = this.silentAdb("shell", "am", "start", ...intent, "--activity-reset-task-if-needed", "-n", activity, "2>&1").toString();
+				} catch (error: any) {
+					if (error.status && accessDenied.test(error.stdout?.toString() ?? "")) {
+						continue;
+					}
+					throw error;
+				}
+				// am can report a failed start on stderr with exit code 0.
+				if (accessDenied.test(output)) {
+					continue;
+				}
+				if (/^Error:/m.test(output)) {
+					throw new Error(output);
+				}
+				return;
+			}
+			throw new Error("No accessible launcher activity found");
 		} catch (error) {
+			if (error instanceof ActionableError) {
+				throw error;
+			}
 			throw new ActionableError(`Failed launching app with package name "${packageName}", please make sure it exists`);
 		}
 	}
