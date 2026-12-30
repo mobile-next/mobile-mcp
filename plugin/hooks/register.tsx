@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from "claude-code";
 
 import type { Shot, Target } from "../types";
 import { keysToActions } from "./keys";
-import { fitInside, pngSize } from "./png";
+import { fitInside, pngSize, tapCoordinates } from "./png";
 
 // the key of the MCP server in this plugin's manifest
 const MCP_SERVER = "mobile-mcp";
@@ -171,9 +171,13 @@ export const register: Register = on => {
 			return {};
 		}
 
+		const frame = await read($, shot);
+		if (frame.generation === 0) {
+			return {};
+		}
+
 		const tap = e.data as TapMessage;
-		const x = Math.round(tap.x * device.screenWidth);
-		const y = Math.round(tap.y * device.screenHeight);
+		const { x, y } = tapCoordinates(tap.x, tap.y, device, frame);
 		await runAction($, "Tap", "mobile_click_on_screen_at_coordinates", { device: device.id, x, y });
 
 		return {};
