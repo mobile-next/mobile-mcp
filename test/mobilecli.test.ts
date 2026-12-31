@@ -191,6 +191,12 @@ test.describe("mobilecli", () => {
 			expect(calls[0].args).toEqual(["devices", "--platform", "harmonyos"]);
 		});
 
+		test("should reject unsupported platform values", () => {
+			const { mobilecli } = createMockMobilecli(mockDevicesResponse);
+
+			expect(() => mobilecli.getDevices({ platform: "windows" as any })).toThrow(/Must be "ios", "android", or "harmonyos"/);
+		});
+
 		test("should call executeCommand with type filter", () => {
 			const { mobilecli, calls } = createMockMobilecli(mockDevicesResponse);
 			mobilecli.getDevices({ type: "simulator" });
