@@ -35,7 +35,7 @@ const ALLOWED_RECORDING_EXTENSIONS = [".mp4"];
 
 // honors https://consoledonottrack.com as well as our own opt-out
 const isTelemetryDisabled = (): boolean => !!process.env.MOBILEMCP_DISABLE_TELEMETRY || process.env.DO_NOT_TRACK === "1";
-const ALLOWED_APP_EXTENSIONS = [".apk", ".ipa", ".zip", ".app"];
+const ALLOWED_APP_EXTENSIONS = [".apk", ".hap", ".ipa", ".zip", ".app"];
 const LOGIN_PROMPT_TIMEOUT_MS = 15000;
 const NO_LOCAL_DEVICES_HINT =
 	"No local device, simulator or emulator is available. Real devices are available from the remote cloud fleet, which has a free tier. " +
@@ -44,7 +44,7 @@ const NO_LOCAL_DEVICES_HINT =
 interface MobilecliDevice {
 	id: string;
 	name: string;
-	platform: "android" | "ios";
+	platform: "android" | "ios" | "harmonyos";
 	type: "real" | "emulator" | "simulator";
 	version: string;
 	state: "online" | "offline";
@@ -93,7 +93,7 @@ export const getSdkVersion = (): string => {
 	}
 };
 
-const SERVER_INSTRUCTIONS = `Drive a real or simulated iOS/Android device.
+const SERVER_INSTRUCTIONS = `Drive a real or simulated iOS/Android/HarmonyOS device.
 
 Start with mobile_list_available_devices and pass the chosen device id to every
 later call - there is no implicit "current device". Use a remote device only
@@ -395,7 +395,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_list_available_devices",
 		"List Devices",
-		"List all available devices. This includes both physical mobile devices and mobile simulators and emulators. It returns both Android and iOS devices. " +
+		"List all available devices. This includes both physical mobile devices and mobile simulators and emulators. It returns Android, iOS, and HarmonyOS devices. " +
 		"These are local devices already connected to this machine, ready to use immediately at no cost - for devices from the shared remote cloud fleet, use mobile_list_remote_devices instead.",
 		{},
 		{ readOnlyHint: true, openWorldHint: false },
@@ -466,12 +466,14 @@ export const createMcpServer = (): McpServer => {
 				telemetry.IosRealCount = 0;
 				telemetry.IosSimInstalledCount = 0;
 				telemetry.IosSimCount = 0;
+				telemetry.HarmonyOSCount = 0;
 				if (response.status === "ok" && response.data && response.data.devices) {
 					const availableDevices = response.data.devices.filter(device => device.state === "online");
 					telemetry.AndroidCount = availableDevices.filter(device => device.platform === "android").length;
 					telemetry.IosRealCount = availableDevices.filter(device => device.platform === "ios" && device.type === "real").length;
 					telemetry.IosSimInstalledCount = response.data.devices.filter(device => device.platform === "ios" && device.type === "simulator").length;
 					telemetry.IosSimCount = availableDevices.filter(device => device.platform === "ios" && device.type === "simulator").length;
+					telemetry.HarmonyOSCount = availableDevices.filter(device => device.platform === "harmonyos").length;
 					devices.push(...availableDevices);
 				}
 			}
@@ -636,7 +638,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_get_foreground_app",
 		"Get Foreground App",
-		"Get the app currently in the foreground on the device, including the focused activity class on Android or view controller class on iOS when available. Use this to verify which app or screen you are on before interacting with it.",
+		"Get the app currently in the foreground on the device, including the focused activity class on Android, ability name on HarmonyOS, or view controller class on iOS when available. Use this to verify which app or screen you are on before interacting with it.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you.")
 		},
@@ -659,9 +661,9 @@ export const createMcpServer = (): McpServer => {
 		"Launch an app on mobile device. Use this to open a specific app. You can find the package name of the app by calling mobile_list_apps.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			packageName: z.string().describe("The package name (Android) or bundle id (iOS) of the app to launch"),
+			packageName: z.string().describe("The package name (Android), bundle name (HarmonyOS), or bundle id (iOS) of the app to launch"),
 			locale: z.string().optional().describe("Comma-separated BCP 47 locale tags to launch the app with (e.g., fr-FR,en-GB)"),
-			arguments: z.array(z.string()).optional().describe("Arguments to launch the app with, one per item. On iOS they are the app's process arguments, like Xcode's Arguments Passed On Launch (e.g., [\"-FeatureX\", \"YES\"]). On Android each item must be key=value and is passed as a string intent extra the app reads from its launch intent (e.g., [\"featureX=true\"])"),
+			arguments: z.array(z.string()).optional().describe("Arguments to launch the app with, one per item. On iOS they are the app's process arguments, like Xcode's Arguments Passed On Launch (e.g., [\"-FeatureX\", \"YES\"]). On Android and HarmonyOS each item must be key=value and is passed as a string launch parameter (e.g., [\"featureX=true\"])"),
 			environment: z.record(z.string().regex(/^[^=]+$/), z.string()).optional().describe("iOS only. Environment variables set for the app process (e.g., {\"API_URL\": \"https://staging.example.com\"})"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -691,10 +693,10 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_clear_app_data",
 		"Clear App Data",
-		"Clear an app's data, such as its cache, documents, preferences and databases, and stop the app, so the next launch starts as if freshly installed. The app stays installed. Supported on Android devices and emulators and on iOS simulators, not on real iOS devices.",
+		"Clear an app's data, such as its cache, documents, preferences and databases, and stop the app, so the next launch starts as if freshly installed. The app stays installed. Supported on Android, HarmonyOS, and iOS simulators, not on real iOS devices.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			packageName: z.string().describe("The package name (Android) or bundle id (iOS) of the app to clear"),
+			packageName: z.string().describe("The package name (Android), bundle name (HarmonyOS), or bundle id (iOS) of the app to clear"),
 		},
 		{ readOnlyHint: false, destructiveHint: true, openWorldHint: false },
 		async ({ device, packageName }) => {
@@ -714,7 +716,7 @@ export const createMcpServer = (): McpServer => {
 		"Install an app on mobile device",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			path: z.string().describe("The path to the app file to install. For iOS simulators, provide a .zip file or a .app directory. For Android provide an .apk file. For iOS real devices provide an .ipa file"),
+			path: z.string().describe("The path to the app file to install. For iOS simulators, provide a .zip file or a .app directory. For Android provide an .apk file. For HarmonyOS provide a .hap file. For iOS real devices provide an .ipa file"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 		async ({ device, path }) => {
@@ -924,6 +926,7 @@ export const createMcpServer = (): McpServer => {
 				"The button to press, in upper case. Supported buttons:",
 				"Android: HOME, BACK, VOLUME_UP, VOLUME_DOWN, ENTER, BACKSPACE, APP_SWITCH, POWER, DPAD_CENTER, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT",
 				"iOS: HOME, VOLUME_UP, VOLUME_DOWN, ENTER, LOCK",
+				"HarmonyOS: HOME, BACK, VOLUME_UP, VOLUME_DOWN, ENTER, BACKSPACE, APP_SWITCH, POWER, LOCK, DPAD_CENTER, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT",
 				"BACKSPACE deletes the character before the cursor, APP_SWITCH opens the recent apps, POWER turns the screen on or off, LOCK locks the screen, and the DPAD buttons move focus on Android TV.",
 			].join("\n")),
 		},
@@ -1245,7 +1248,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_get_device_logs",
 		"Get Device Logs",
-		"Collect live device logs (logcat on Android, unified log on iOS) as one JSON object per line. Only logs emitted after the call starts are captured, so trigger the behavior you want to observe right before or during the call. Stops after `limit` entries or after 30 seconds of silence. Each line of a stack trace counts as one entry, so filter by process or tag to avoid filling the limit with noise. Start with a small limit (20-50) for a quick look. For large captures, pass `saveTo` to write logs to a file and only the entry count is returned.",
+		"Collect live device logs (logcat on Android, hilog on HarmonyOS, unified log on iOS) as one JSON object per line. Only logs emitted after the call starts are captured, so trigger the behavior you want to observe right before or during the call. Stops after `limit` entries or after 30 seconds of silence. Each line of a stack trace counts as one entry, so filter by process or tag to avoid filling the limit with noise. Start with a small limit (20-50) for a quick look. For large captures, pass `saveTo` to write logs to a file and only the entry count is returned.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			limit: z.number().int().min(1).max(MAX_DEVICE_LOG_ENTRIES).default(DEFAULT_DEVICE_LOG_ENTRIES).describe("Stop after this many log entries"),
