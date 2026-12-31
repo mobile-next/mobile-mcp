@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "fixlint": "eslint . --fix",
     "test": "c8 playwright test",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "watch": "tsc --watch",
     "clean": "rm -rf lib",
     "prepare": "husky"

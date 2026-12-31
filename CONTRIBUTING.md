@@ -32,6 +32,9 @@ npm run lint
 
 # tests (drives a real simulator/emulator/device via Playwright + c8 coverage)
 npm test
+
+# browser tests on the attached devices, after a build. set E2E_DEVICE to a device id to use only that one
+npm run test:e2e
 ```
 
 `npm run watch` recompiles on change during development. A pre-commit hook (husky) runs `npm run lint` automatically.
