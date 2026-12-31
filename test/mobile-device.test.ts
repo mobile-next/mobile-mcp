@@ -85,6 +85,15 @@ test.describe("MobileDevice", () => {
 			expect(calls[0]).toEqual(["io", "longpress", "@e5", "--duration", "799", "--device", "test-device"]);
 		});
 
+		test("longPress should omit --duration when duration is not specified", async () => {
+			const { device, calls } = createMockMobileDevice("");
+			await device.longPress(100.4, 200.6);
+			await device.longPressByRef("@e5");
+
+			expect(calls[0]).toEqual(["io", "longpress", "100,201", "--device", "test-device"]);
+			expect(calls[1]).toEqual(["io", "longpress", "@e5", "--device", "test-device"]);
+		});
+
 		test("swipeFromCoordinate should round fractional coordinates before calling mobilecli", async () => {
 			const { device, calls } = createMockMobileDevice("");
 			await device.swipeFromCoordinate(100.5, 300.2, "up", 400);

@@ -357,13 +357,23 @@ export class MobileDevice implements Robot {
 		this.runJsonCommand<unknown>(args);
 	}
 
-	public async longPress(x: number, y: number, duration: number): Promise<void> {
+	public async longPress(x: number, y: number, duration?: number): Promise<void> {
 		// mobilecli rejects fractional coordinates and durations, both are parsed as integers
-		this.runCommand(["io", "longpress", `${Math.round(x)},${Math.round(y)}`, "--duration", `${Math.round(duration)}`]);
+		const args = ["io", "longpress", `${Math.round(x)},${Math.round(y)}`];
+		if (duration !== undefined) {
+			args.push("--duration", `${Math.round(duration)}`);
+		}
+
+		this.runCommand(args);
 	}
 
-	public async longPressByRef(ref: string, duration: number): Promise<void> {
-		this.runCommand(["io", "longpress", ref, "--duration", `${Math.round(duration)}`]);
+	public async longPressByRef(ref: string, duration?: number): Promise<void> {
+		const args = ["io", "longpress", ref];
+		if (duration !== undefined) {
+			args.push("--duration", `${Math.round(duration)}`);
+		}
+
+		this.runCommand(args);
 	}
 
 	public async getElementsOnScreen(): Promise<ScreenElement[]> {

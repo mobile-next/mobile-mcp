@@ -836,7 +836,7 @@ export const createMcpServer = (): McpServer => {
 			y2: z.coerce.number().min(0).optional().describe("The y coordinate to end the drag at, in pixels. Required unless toRef is given"),
 			fromRef: z.string().optional().describe("Element ref to start the drag from, e.g. \"@e5\". Takes precedence over x1,y1"),
 			toRef: z.string().optional().describe("Element ref to end the drag at, e.g. \"@e7\". Takes precedence over x2,y2"),
-			hold: z.coerce.number().min(0).max(10000).optional().describe("How long the finger stays down before it moves, in milliseconds. Use it (e.g. 500) to pick up an item that would otherwise scroll. Defaults to 0"),
+			hold: z.coerce.number().min(0).max(10000).optional().describe("How long the finger stays down before it moves, in milliseconds. Use it (e.g. 500 on Android/iOS, 1500 on HarmonyOS) to pick up an item that would otherwise scroll. Defaults to 0"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, x1, y1, x2, y2, fromRef, toRef, hold }) => {
@@ -869,27 +869,27 @@ export const createMcpServer = (): McpServer => {
 			x: z.coerce.number().min(0).optional().describe("The x coordinate to long press on the screen, in pixels. Required unless ref is given"),
 			y: z.coerce.number().min(0).optional().describe("The y coordinate to long press on the screen, in pixels. Required unless ref is given"),
 			ref: z.string().optional().describe("Element ref from mobile_list_elements_on_screen, e.g. \"@e5\". Takes precedence over x,y"),
-			duration: z.coerce.number().min(1).max(10000).optional().describe("Duration of the long press in milliseconds. Defaults to 500ms."),
+			duration: z.coerce.number().min(1).max(10000).optional().describe("Duration of the long press in milliseconds. Defaults to the platform default (500ms on Android/iOS, 1500ms on HarmonyOS)."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, x, y, ref, duration }) => {
 			const robot = getRobotFromDevice(device);
-			const pressDuration = duration ?? 500;
+			const durationText = duration !== undefined ? ` for ${duration}ms` : "";
 			if (ref !== undefined) {
 				if (!robot.longPressByRef) {
 					throw new ActionableError("Long pressing by ref is not supported in legacy robot mode");
 				}
 
-				await robot.longPressByRef(ref, pressDuration);
-				return `Long pressed on element ${ref} for ${pressDuration}ms`;
+				await robot.longPressByRef(ref, duration);
+				return `Long pressed on element ${ref}${durationText}`;
 			}
 
 			if (x === undefined || y === undefined) {
 				throw new ActionableError("Either ref or both x and y must be provided");
 			}
 
-			await robot.longPress(x, y, pressDuration);
-			return `Long pressed on screen at coordinates: ${x}, ${y} for ${pressDuration}ms`;
+			await robot.longPress(x, y, duration);
+			return `Long pressed on screen at coordinates: ${x}, ${y}${durationText}`;
 		}
 	);
 
