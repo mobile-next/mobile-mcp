@@ -2,6 +2,7 @@
 node_modules
 lib
 .vscode
+.idea
 coverage
 test-results
 playwright-report
