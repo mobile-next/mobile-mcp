@@ -84,6 +84,8 @@ npx @mobilenext/mobile-mcp@latest install
 | iOS 実機 | ✅ | USB 接続され、信頼済みのデバイス |
 | Android エミュレーター | ✅ | Android SDK と実行中のエミュレーター (`adb`) |
 | Android 実機 | ✅ | `adb` と、有効化・認可済みの USB デバッグ |
+| HarmonyOS エミュレーター | ✅ | DevEco Studio / OpenHarmony SDK (`hdc`) と実行中のエミュレーター |
+| HarmonyOS 実機 | ✅ | `hdc` と、有効化済みの開発者モードおよび USB デバッグ |
 
 ## 🔧 利用可能な MCP ツール
 
@@ -106,7 +108,7 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_get_foreground_app`** - 現在フォアグラウンドにあるアプリを取得します
 - **`mobile_launch_app`** - パッケージ名を指定してアプリを起動します
 - **`mobile_terminate_app`** - 実行中のアプリを停止・終了します
-- **`mobile_install_app`** - ファイル（.apk、.ipa、.app、.zip）からアプリをインストールします
+- **`mobile_install_app`** - ファイル（.apk、.hap、.ipa、.app、.zip）からアプリをインストールします
 - **`mobile_uninstall_app`** - バンドル ID またはパッケージ名を指定してアプリをアンインストールします
 
 ### 画面操作
@@ -127,7 +129,7 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_open_url`** - デバイスのブラウザで URL を開きます
 
 ### ログとクラッシュレポート
-- **`mobile_get_device_logs`** - デバイスのライブログを収集します（Android は logcat、iOS は unified log）。ファイルへの保存も可能です
+- **`mobile_get_device_logs`** - デバイスのライブログを収集します（Android は logcat、HarmonyOS は hilog、iOS は unified log）。ファイルへの保存も可能です
 - **`mobile_list_crashes`** - デバイス上で利用可能なクラッシュレポートを一覧表示します
 - **`mobile_get_crash`** - ID を指定してクラッシュレポートの全文を取得します
 - **`mobile_batch_commands`** - 複数のツールを 1 回の呼び出しで順番に実行します（例: クリック、入力、クリック）。最後に画面上の要素を一覧表示することもできます
@@ -152,6 +154,7 @@ MCP をエージェントおよびモバイルデバイスに接続するため�
 
 - [Xcode コマンドラインツール](https://developer.apple.com/xcode/resources/)
 - [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+- [HarmonyOS / OpenHarmony SDK (`hdc`)](https://developer.huawei.com/consumer/en/deveco-studio/)（HarmonyOS デバイス用）
 - [node.js](https://nodejs.org/en/download/) v20 以上
 - [MCP](https://modelcontextprotocol.io/introduction) に対応した基盤モデルまたはエージェント。例: [Claude MCP](https://modelcontextprotocol.io/quickstart/server)、[OpenAI Agent SDK](https://openai.github.io/openai-agents-python/mcp/)、[Copilot Studio](https://www.microsoft.com/en-us/microsoft-copilot/blog/copilot-studio/introducing-model-context-protocol-mcp-in-copilot-studio-simplified-integration-with-ai-apps-and-agents/)
 
