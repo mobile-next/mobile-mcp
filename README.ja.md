@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/bb084777-beb3-4930-ae6f-8d3fe694ddde
 
 ## 🚀 クイックスタート
 
-**クイックインストール**: このマシン上の MCP クライアント(Claude Code、Codex、Cursor、VS Code、Gemini CLI など)を検出し、設定するクライアントを選択できます:
+**クイックインストール**: このマシン上の MCP クライアント(Claude Code、Codex、Grok Build（旧 Cursor）、VS Code、Gemini CLI など)を検出し、設定するクライアントを選択できます:
 
 ```bash
 npx @mobilenext/mobile-mcp@latest install
@@ -303,19 +303,6 @@ Copilot CLI を使って対話的に Mobile MCP サーバーを追加します:
 </details>
 
 <details>
-<summary>Cursor</summary>
-
-#### ボタンをクリックしてインストール:
-
-[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
-
-#### または手動でインストール:
-
-`Cursor Settings` -> `MCP` -> `Add new MCP Server` を開きます。名前は任意で、`command` タイプを選び、コマンドに `npx -y @mobilenext/mobile-mcp@latest` を指定します。`Edit` をクリックして設定の確認やコマンド引数の追加もできます。
-
-</details>
-
-<details>
 <summary>Gemini CLI</summary>
 
 Gemini CLI を使って Mobile MCP サーバーを追加します:
@@ -336,6 +323,25 @@ gemini mcp add mobile-mcp npx -y @mobilenext/mobile-mcp@latest
 #### または手動でインストール:
 
 `Advanced settings` -> `Extensions` -> `Add custom extension` を開きます。名前は任意で、タイプに `STDIO` を選び、`command` に `npx -y @mobilenext/mobile-mcp@latest` を設定します。「Add Extension」をクリックしてください。
+
+</details>
+
+<details>
+<summary>Grok Build（旧 Cursor）</summary>
+
+#### ボタンをクリックしてインストール:
+
+[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Grok Build（旧 Cursor）">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
+
+#### または手動でインストール:
+
+上記の標準設定を `~/.cursor/mcp.json` に直接追加することもできます。MCP サーバーの確認と管理は、サイドバーの **Customize** から行えます。
+
+#### またはターミナルで追加:
+
+```bash
+grok mcp add mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
 
 </details>
 
@@ -464,7 +470,7 @@ MOBILEMCP_AUTH=my-secret-token npx @mobilenext/mobile-mcp@latest --listen 3000
 ### 🛠️ 使い方
 
 IDE / クライアントに MCP サーバーを追加したら、AI アシスタントに対して利用可能なツールを使うよう指示できます。
-例えば Cursor のエージェントモードでは、以下のプロンプトを使って UI 操作の検証・テスト・改善を素早く行ったり、画面から情報を読み取ったり、複雑なワークフローを実行したりできます。
+例えば Grok Build（旧 Cursor）では、以下のプロンプトを使って UI 操作の検証・テスト・改善を素早く行ったり、画面から情報を読み取ったり、複雑なワークフローを実行したりできます。
 具体的に、要点を押さえて記述してください。
 
 ### ✨ プロンプト例

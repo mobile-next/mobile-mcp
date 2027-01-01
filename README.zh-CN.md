@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/bb084777-beb3-4930-ae6f-8d3fe694ddde
 
 ## 🚀 快速开始
 
-**快速安装**:自动检测本机上的 MCP 客户端(Claude Code、Codex、Cursor、VS Code、Gemini CLI 等),并让你选择要配置哪些:
+**快速安装**:自动检测本机上的 MCP 客户端(Claude Code、Codex、Grok Build（原 Cursor）、VS Code、Gemini CLI 等),并让你选择要配置哪些:
 
 ```bash
 npx @mobilenext/mobile-mcp@latest install
@@ -303,19 +303,6 @@ args = ["@mobilenext/mobile-mcp@latest"]
 </details>
 
 <details>
-<summary>Cursor</summary>
-
-#### 点击按钮安装:
-
-[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
-
-#### 或手动安装:
-
-依次进入 `Cursor Settings` -> `MCP` -> `Add new MCP Server`。名称可自定义，类型选择 `command`，命令填写 `npx -y @mobilenext/mobile-mcp@latest`。你也可以点击 `Edit` 来核对配置或添加命令行参数。
-
-</details>
-
-<details>
 <summary>Gemini CLI</summary>
 
 使用 Gemini CLI 添加 Mobile MCP 服务器:
@@ -336,6 +323,25 @@ gemini mcp add mobile-mcp npx -y @mobilenext/mobile-mcp@latest
 #### 或手动安装:
 
 依次进入 `Advanced settings` -> `Extensions` -> `Add custom extension`。名称可自定义，类型选择 `STDIO`，并将 `command` 设为 `npx -y @mobilenext/mobile-mcp@latest`。然后点击 “Add Extension”。
+
+</details>
+
+<details>
+<summary>Grok Build（原 Cursor）</summary>
+
+#### 点击按钮安装:
+
+[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Grok Build（原 Cursor）">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
+
+#### 或手动安装:
+
+你也可以把上面的标准配置直接添加到 `~/.cursor/mcp.json`。在侧边栏打开 **Customize** 即可查看和管理 MCP 服务器。
+
+#### 或者使用终端:
+
+```bash
+grok mcp add mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
 
 </details>
 
@@ -464,7 +470,7 @@ MOBILEMCP_AUTH=my-secret-token npx @mobilenext/mobile-mcp@latest --listen 3000
 ### 🛠️ 如何使用
 
 将 MCP 服务器添加到你的 IDE/客户端之后，你就可以指示 AI 助手使用这些可用工具。
-例如在 Cursor 的 agent 模式下，你可以使用下面的提示词来快速验证、测试和迭代 UI 交互，从屏幕读取信息，或者走完复杂的流程。
+例如在 Grok Build（原 Cursor）中，你可以使用下面的提示词来快速验证、测试和迭代 UI 交互，从屏幕读取信息，或者走完复杂的流程。
 描述要具体，直击要点。
 
 ### ✨ 提示词示例

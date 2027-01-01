@@ -1,6 +1,6 @@
 # Mobile MCP — Automated Installation Guide
 
-This file is written for AI coding agents (Cline, Cursor, Claude Code, etc.) to install and
+This file is written for AI coding agents (Cline, Grok Build (formerly Cursor), Claude Code, etc.) to install and
 configure the Mobile MCP server automatically. Follow the steps in order.
 
 ## What this server does

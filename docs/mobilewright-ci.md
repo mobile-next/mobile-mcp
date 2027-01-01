@@ -1,6 +1,6 @@
 # From Mobile MCP to CI
 
-Mobile MCP lets a coding agent such as Claude Code or Cursor drive an iOS simulator, an Android emulator or a real device. It is a good way to explore an app and check a flow by hand. An agent session is not a test, though: it costs tokens on every run and the agent can take a different path each time.
+Mobile MCP lets a coding agent such as Claude Code or Grok Build (formerly Cursor) drive an iOS simulator, an Android emulator or a real device. It is a good way to explore an app and check a flow by hand. An agent session is not a test, though: it costs tokens on every run and the agent can take a different path each time.
 
 This guide turns one agent session into a [Mobilewright](https://mobilewright.dev/?utm_source=mobile-mcp&utm_medium=docs&utm_campaign=agent-to-ci) test that runs the same way every time, then runs that test in GitHub Actions on every pull request.
 
@@ -14,7 +14,7 @@ Run the installer:
 npx @mobilenext/mobile-mcp@latest install
 ```
 
-It finds the MCP clients on your machine (Claude Code, Cursor, VS Code, Codex, Windsurf and more), lets you pick which ones to set up, and adds Mobile MCP to each of them. Add `--yes` to set up every client it finds without asking.
+It finds the MCP clients on your machine (Claude Code, Grok Build (formerly Cursor), VS Code, Codex, Windsurf and more), lets you pick which ones to set up, and adds Mobile MCP to each of them. Add `--yes` to set up every client it finds without asking.
 
 To set up a client by hand instead, see [Installation and configuration](../README.md#installation-and-configuration) in the README.
 

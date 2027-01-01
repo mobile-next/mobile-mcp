@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/bb084777-beb3-4930-ae6f-8d3fe694ddde
 
 ## 🚀 Quick start
 
-**Quick install** detects the MCP clients on this machine (Claude Code, Codex, Cursor, VS Code, Gemini CLI and more) and lets you pick which ones to configure:
+**Quick install** detects the MCP clients on this machine (Claude Code, Codex, Grok Build (formerly Cursor), VS Code, Gemini CLI and more) and lets you pick which ones to configure:
 
 ```bash
 npx @mobilenext/mobile-mcp@latest install
@@ -315,19 +315,6 @@ For more information, see the Copilot CLI documentation.
 </details>
 
 <details>
-<summary>Cursor</summary>
-
-#### Click the button to install:
-
-[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
-
-#### Or install manually:
-
-Go to `Cursor Settings` -> `MCP` -> `Add new MCP Server`. Name to your liking, use `command` type with the command `npx -y @mobilenext/mobile-mcp@latest`. You can also verify config or add command like arguments via clicking `Edit`.
-
-</details>
-
-<details>
 <summary>Gemini CLI</summary>
 
 Use the Gemini CLI to add the Mobile MCP server:
@@ -348,6 +335,25 @@ gemini mcp add mobile-mcp npx -y @mobilenext/mobile-mcp@latest
 #### Or install manually:
 
 Go to `Advanced settings` -> `Extensions` -> `Add custom extension`. Name to your liking, use type `STDIO`, and set the `command` to `npx -y @mobilenext/mobile-mcp@latest`. Click "Add Extension".
+
+</details>
+
+<details>
+<summary>Grok Build (formerly Cursor)</summary>
+
+#### Click the button to install:
+
+[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Grok Build (formerly Cursor)">](https://cursor.com/en/install-mcp?name=Mobile%20MCP&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBtb2JpbGVuZXh0L21vYmlsZS1tY3BAbGF0ZXN0Il19)
+
+#### Or install manually:
+
+You can also add the server to `~/.cursor/mcp.json` yourself, using the standard config above. Open **Customize** from the sidebar to see and manage your MCP servers.
+
+#### Or use the terminal:
+
+```bash
+grok mcp add mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
 
 </details>
 
@@ -478,7 +484,7 @@ When set, all requests must include the header `Authorization: Bearer my-secret-
 ### 🛠️ How to Use
 
 After adding the MCP server to your IDE/Client, you can instruct your AI assistant to use the available tools.
-For example, in Cursor's agent mode, you could use the prompts below to quickly validate, test and iterate on UI interactions, read information from screen, go through complex workflows.
+For example, in Grok Build (formerly Cursor), you could use the prompts below to quickly validate, test and iterate on UI interactions, read information from screen, go through complex workflows.
 Be descriptive, straight to the point.
 
 ### ✨ Example Prompts
