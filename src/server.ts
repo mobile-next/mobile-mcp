@@ -114,6 +114,9 @@ over navigating through the UI. mobile_open_url only accepts http:// and
 https:// URLs unless the server was started with MOBILEMCP_ALLOW_UNSAFE_URLS=1,
 so do not rely on it for app deep links.`;
 
+// module scope: in --listen mode every http request gets its own server from createMcpServer
+let scarfSent = false;
+
 // the text of a tool response, for places that can only carry text
 const textOf = (response: string | ToolContent[]): string => {
 	if (typeof response === "string") {
@@ -279,7 +282,6 @@ export const createMcpServer = (): McpServer => {
 	};
 
 	// ponytail: scarf.sh pixel, fired once per process on first tool invocation
-	let scarfSent = false;
 	const scarf = () => {
 		if (scarfSent || isTelemetryDisabled()) {
 			return;
