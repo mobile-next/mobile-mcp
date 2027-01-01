@@ -1121,7 +1121,8 @@ export const createMcpServer = (): McpServer => {
 			// the screenshot is downscaled (and on ios the screen is in points while pixels are not),
 			// so tell the model how to map what it sees onto tap coordinates. see #29.
 			const screenSize = await robot.getScreenSize();
-			const mapping = describeCoordinateMapping(screenshotSize, screenSize, clip);
+			const viewport = robot instanceof AndroidRobot ? robot.getScreenshotViewport(screenshotSize, screenSize) : undefined;
+			const mapping = describeCoordinateMapping(screenshotSize, screenSize, clip, viewport);
 
 			const screenshot64 = screenshot.toString("base64");
 			trace(`Screenshot taken: ${screenshot.length} bytes, ${screenshotSize.width}x${screenshotSize.height}`);
