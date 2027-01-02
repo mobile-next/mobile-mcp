@@ -103,9 +103,10 @@ test("says mobile_open_url only opens http and https urls by default", async () 
 	expect(openUrl.description).toContain("MOBILEMCP_ALLOW_UNSAFE_URLS=1");
 });
 
-// the buttons mobilecli accepts: AndroidDevice.PressButton and DeviceKitClient.PressButton
+// the buttons mobilecli accepts: AndroidDevice.PressButton, DeviceKitClient.PressButton and HarmonyDevice.PressButton
 const ANDROID_BUTTONS = ["HOME", "BACK", "VOLUME_UP", "VOLUME_DOWN", "ENTER", "BACKSPACE", "APP_SWITCH", "POWER", "DPAD_CENTER", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT"];
 const IOS_BUTTONS = ["HOME", "VOLUME_UP", "VOLUME_DOWN", "ENTER", "LOCK"];
+const HARMONYOS_BUTTONS = ["HOME", "BACK", "VOLUME_UP", "VOLUME_DOWN", "ENTER", "BACKSPACE", "APP_SWITCH", "POWER", "LOCK", "DPAD_CENTER", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT"];
 
 const buttonDescription = async (): Promise<string> => {
 	const tools = await listToolDefinitions();
@@ -123,6 +124,10 @@ test("lists every button mobile_press_button accepts on android", async () => {
 
 test("lists every button mobile_press_button accepts on ios", async () => {
 	expect(buttonsListedFor(await buttonDescription(), "iOS").sort()).toEqual([...IOS_BUTTONS].sort());
+});
+
+test("lists every button mobile_press_button accepts on harmonyos", async () => {
+	expect(buttonsListedFor(await buttonDescription(), "HarmonyOS").sort()).toEqual([...HARMONYOS_BUTTONS].sort());
 });
 
 test("lets mobile_take_screenshot clip to a region of the screen", async () => {

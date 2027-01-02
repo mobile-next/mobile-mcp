@@ -18,8 +18,23 @@ test("points to remote devices when no local device is available", () => {
 	expect(response.hint).toContain("ask");
 });
 
+const harmonyDevice = {
+	id: "HM0001",
+	name: "HarmonyOS Phone",
+	platform: "harmonyos" as const,
+	type: "real" as const,
+	version: "6.0.0",
+	state: "online" as const,
+};
+
 test("returns only the devices when a local device is available", () => {
 	const response = JSON.parse(formatAvailableDevices([bootedSimulator]));
 
 	expect(response).toEqual({ devices: [bootedSimulator] });
+});
+
+test("includes harmonyos devices in the formatted device list", () => {
+	const response = JSON.parse(formatAvailableDevices([bootedSimulator, harmonyDevice]));
+
+	expect(response).toEqual({ devices: [bootedSimulator, harmonyDevice] });
 });

@@ -84,6 +84,8 @@ npx @mobilenext/mobile-mcp@latest install
 | iOS 真机 | ✅ | 通过 USB 连接并已信任的设备 |
 | Android 仿真器 | ✅ | Android SDK 以及运行中的仿真器 (`adb`) |
 | Android 真机 | ✅ | `adb`，并已启用并授权 USB 调试 |
+| HarmonyOS 模拟器 | ✅ | DevEco Studio / OpenHarmony SDK (`hdc`) 及运行中的模拟器 |
+| HarmonyOS 真机 | ✅ | `hdc`，并已开启开发者模式及 USB 调试 |
 
 ## 🔧 可用的 MCP 工具
 
@@ -106,7 +108,7 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_get_foreground_app`** - 获取当前处于前台的应用
 - **`mobile_launch_app`** - 使用包名启动应用
 - **`mobile_terminate_app`** - 停止并终止正在运行的应用
-- **`mobile_install_app`** - 从文件安装应用（.apk、.ipa、.app、.zip）
+- **`mobile_install_app`** - 从文件安装应用（.apk、.hap、.ipa、.app、.zip）
 - **`mobile_uninstall_app`** - 使用 bundle ID 或包名卸载应用
 
 ### 屏幕交互
@@ -127,7 +129,7 @@ npx @mobilenext/mobile-mcp@latest install
 - **`mobile_open_url`** - 在设备浏览器中打开 URL
 
 ### 日志与崩溃报告
-- **`mobile_get_device_logs`** - 采集设备实时日志（Android 上为 logcat，iOS 上为 unified log），可选择保存到文件
+- **`mobile_get_device_logs`** - 采集设备实时日志（Android 上为 logcat，HarmonyOS 上为 hilog，iOS 上为 unified log），可选择保存到文件
 - **`mobile_list_crashes`** - 列出设备上可用的崩溃报告
 - **`mobile_get_crash`** - 按 ID 获取崩溃报告的完整内容
 - **`mobile_batch_commands`** - 在一次调用中按顺序运行多个工具（例如点击、输入、点击），可选择在最后列出屏幕元素
@@ -152,6 +154,7 @@ npx @mobilenext/mobile-mcp@latest install
 
 - [Xcode 命令行工具](https://developer.apple.com/xcode/resources/)
 - [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+- [HarmonyOS / OpenHarmony SDK (`hdc`)](https://developer.huawei.com/consumer/cn/deveco-studio/)（用于 HarmonyOS 设备）
 - [node.js](https://nodejs.org/en/download/) v20 及以上
 - 支持 [MCP](https://modelcontextprotocol.io/introduction) 的基础模型或智能体，例如 [Claude MCP](https://modelcontextprotocol.io/quickstart/server)、[OpenAI Agent SDK](https://openai.github.io/openai-agents-python/mcp/)、[Copilot Studio](https://www.microsoft.com/en-us/microsoft-copilot/blog/copilot-studio/introducing-model-context-protocol-mcp-in-copilot-studio-simplified-integration-with-ai-apps-and-agents/)
 

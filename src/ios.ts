@@ -209,7 +209,7 @@ export class IosRobot implements Robot {
 		await wda.doubleTap(x, y);
 	}
 
-	public async longPress(x: number, y: number, duration: number): Promise<void> {
+	public async longPress(x: number, y: number, duration: number = 500): Promise<void> {
 		const wda = await this.wda();
 		await wda.longPress(x, y, duration);
 	}

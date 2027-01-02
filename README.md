@@ -93,6 +93,8 @@ How we help to scale mobile automation:
 | iOS Real Device | ✅ | Device connected over USB and trusted |
 | Android Emulator | ✅ | Android SDK + running emulator (`adb`) |
 | Android Real Device | ✅ | `adb` + USB debugging enabled & authorized |
+| HarmonyOS Emulator | ✅ | DevEco Studio / OpenHarmony SDK (`hdc`) + running emulator |
+| HarmonyOS Real Device | ✅ | `hdc` + Developer mode & USB debugging enabled |
 
 ## 🔧 Available MCP Tools
 
@@ -116,7 +118,7 @@ How we help to scale mobile automation:
 - **`mobile_get_foreground_app`** - Get the app currently in the foreground
 - **`mobile_launch_app`** - Launch an app using its package name, optionally with a locale, launch arguments (intent extras on Android) and environment variables (iOS)
 - **`mobile_terminate_app`** - Stop and terminate a running app
-- **`mobile_install_app`** - Install an app from file (.apk, .ipa, .app, .zip)
+- **`mobile_install_app`** - Install an app from file (.apk, .hap, .ipa, .app, .zip)
 - **`mobile_uninstall_app`** - Uninstall an app by its package name or bundle ID
 - **`mobile_clear_app_data`** - Clear an app's data so it starts fresh (Android and iOS Simulator)
 
@@ -139,7 +141,7 @@ How we help to scale mobile automation:
 - **`mobile_open_url`** - Open http/https URLs in the device browser
 
 ### Logs & Crash Reports
-- **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, unified log on iOS), optionally saved to a file
+- **`mobile_get_device_logs`** - Collect live device logs (logcat on Android, hilog on HarmonyOS, unified log on iOS), optionally saved to a file
 - **`mobile_list_crashes`** - List crash reports available on the device
 - **`mobile_get_crash`** - Get the full content of a crash report by its ID
 - **`mobile_batch_commands`** - Run multiple tools in sequence in a single call (e.g. click, type, click), with optional `delay` steps in between, optionally listing screen elements at the end
@@ -164,6 +166,7 @@ What you will need to connect MCP with your agent and mobile devices:
 
 - [Xcode command line tools](https://developer.apple.com/xcode/resources/)
 - [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+- [HarmonyOS / OpenHarmony SDK (`hdc`)](https://developer.huawei.com/consumer/en/deveco-studio/) (for HarmonyOS devices)
 - [node.js](https://nodejs.org/en/download/) v20+
 - [MCP](https://modelcontextprotocol.io/introduction) supported foundational models or agents, like [Claude MCP](https://modelcontextprotocol.io/quickstart/server), [OpenAI Agent SDK](https://openai.github.io/openai-agents-python/mcp/), [Copilot Studio](https://www.microsoft.com/en-us/microsoft-copilot/blog/copilot-studio/introducing-model-context-protocol-mcp-in-copilot-studio-simplified-integration-with-ai-apps-and-agents/)
 
