@@ -143,6 +143,13 @@ const toGesturePoint = (ref: string | undefined, x: number | undefined, y: numbe
 	return { x, y };
 };
 
+// Keep numeric strings without turning null, booleans or arrays into gestures.
+const gestureNumber = (schema: z.ZodNumber) => z.preprocess(
+	value => typeof value === "string" && value.trim() !== "" ? Number(value) : value,
+	schema,
+).optional();
+const gestureCoordinate = gestureNumber(z.number().min(0));
+
 const describeGesturePoint = (point: GesturePoint): string => {
 	if ("ref" in point) {
 		return `element ${point.ref}`;
@@ -766,8 +773,8 @@ export const createMcpServer = (): McpServer => {
 		"Click on the screen, either at x,y coordinates or on an element by its ref (e.g. \"@e5\") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			x: z.coerce.number().min(0).optional().describe("The x coordinate to click on the screen, in pixels. Required unless ref is given"),
-			y: z.coerce.number().min(0).optional().describe("The y coordinate to click on the screen, in pixels. Required unless ref is given"),
+			x: gestureCoordinate.describe("Screen x in Android pixels or iOS points. Required unless ref is given."),
+			y: gestureCoordinate.describe("Screen y in Android pixels or iOS points. Required unless ref is given."),
 			ref: z.string().optional().describe("Element ref from mobile_list_elements_on_screen, e.g. \"@e5\". Takes precedence over x,y"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -797,8 +804,8 @@ export const createMcpServer = (): McpServer => {
 		"Double-tap on the screen, either at x,y coordinates or on an element by its ref (e.g. \"@e5\") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			x: z.coerce.number().min(0).optional().describe("The x coordinate to double-tap, in pixels. Required unless ref is given"),
-			y: z.coerce.number().min(0).optional().describe("The y coordinate to double-tap, in pixels. Required unless ref is given"),
+			x: gestureCoordinate.describe("Screen x in Android pixels or iOS points. Required unless ref is given."),
+			y: gestureCoordinate.describe("Screen y in Android pixels or iOS points. Required unless ref is given."),
 			ref: z.string().optional().describe("Element ref from mobile_list_elements_on_screen, e.g. \"@e5\". Takes precedence over x,y"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -828,13 +835,13 @@ export const createMcpServer = (): McpServer => {
 		"Drag one finger from one point to another, e.g. to move a slider, reorder a list or drag and drop. Each end is either x,y coordinates or an element by its ref (e.g. \"@e5\") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			x1: z.coerce.number().min(0).optional().describe("The x coordinate to start the drag from, in pixels. Required unless fromRef is given"),
-			y1: z.coerce.number().min(0).optional().describe("The y coordinate to start the drag from, in pixels. Required unless fromRef is given"),
-			x2: z.coerce.number().min(0).optional().describe("The x coordinate to end the drag at, in pixels. Required unless toRef is given"),
-			y2: z.coerce.number().min(0).optional().describe("The y coordinate to end the drag at, in pixels. Required unless toRef is given"),
+			x1: gestureCoordinate.describe("Start x in Android pixels or iOS points. Required unless fromRef is given."),
+			y1: gestureCoordinate.describe("Start y in Android pixels or iOS points. Required unless fromRef is given."),
+			x2: gestureCoordinate.describe("End x in Android pixels or iOS points. Required unless toRef is given."),
+			y2: gestureCoordinate.describe("End y in Android pixels or iOS points. Required unless toRef is given."),
 			fromRef: z.string().optional().describe("Element ref to start the drag from, e.g. \"@e5\". Takes precedence over x1,y1"),
 			toRef: z.string().optional().describe("Element ref to end the drag at, e.g. \"@e7\". Takes precedence over x2,y2"),
-			hold: z.coerce.number().min(0).max(10000).optional().describe("How long the finger stays down before it moves, in milliseconds. Use it (e.g. 500) to pick up an item that would otherwise scroll. Defaults to 0"),
+			hold: gestureNumber(z.number().min(0).max(10000)).describe("How long the finger stays down before it moves, in milliseconds. Use it (e.g. 500) to pick up an item that would otherwise scroll. Defaults to 0"),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, x1, y1, x2, y2, fromRef, toRef, hold }) => {
@@ -864,10 +871,10 @@ export const createMcpServer = (): McpServer => {
 		"Long press on the screen, either at x,y coordinates or on an element by its ref (e.g. \"@e5\") from the latest mobile_list_elements_on_screen result. Prefer ref when the element is listed.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
-			x: z.coerce.number().min(0).optional().describe("The x coordinate to long press on the screen, in pixels. Required unless ref is given"),
-			y: z.coerce.number().min(0).optional().describe("The y coordinate to long press on the screen, in pixels. Required unless ref is given"),
+			x: gestureCoordinate.describe("Screen x in Android pixels or iOS points. Required unless ref is given."),
+			y: gestureCoordinate.describe("Screen y in Android pixels or iOS points. Required unless ref is given."),
 			ref: z.string().optional().describe("Element ref from mobile_list_elements_on_screen, e.g. \"@e5\". Takes precedence over x,y"),
-			duration: z.coerce.number().min(1).max(10000).optional().describe("Duration of the long press in milliseconds. Defaults to 500ms."),
+			duration: gestureNumber(z.number().min(1).max(10000)).describe("Duration of the long press in milliseconds. Defaults to 500ms."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, x, y, ref, duration }) => {
@@ -964,9 +971,9 @@ export const createMcpServer = (): McpServer => {
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			direction: z.enum(["up", "down", "left", "right"]).describe("The direction to swipe"),
-			x: z.coerce.number().min(0).optional().describe("The x coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
-			y: z.coerce.number().min(0).optional().describe("The y coordinate to start the swipe from, in pixels. Give both x and y, or neither to start from the center of screen"),
-			distance: z.coerce.number().min(1).optional().describe("The distance to swipe in pixels. Defaults to 400 pixels for iOS or 30% of screen dimension for Android"),
+			x: gestureCoordinate.describe("Start x in Android pixels or iOS points. Give both x and y or omit both for a centered swipe."),
+			y: gestureCoordinate.describe("Start y in Android pixels or iOS points. Give both x and y or omit both for a centered swipe."),
+			distance: gestureNumber(z.number().min(1)).describe("Distance in Android pixels or iOS points. With x and y, the default is 400 (30% of the screen dimension on legacy Android). Omit for a centered swipe."),
 		},
 		{ readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 		async ({ device, direction, x, y, distance }) => {
