@@ -67,6 +67,41 @@ test.describe("coordinate mapping", () => {
 		expect(text).toBe("Screenshot is 432x500 and shows the screen region at 60,740 sized 864x1000. To tap something you see in this screenshot, multiply its x by 2 and add 60, multiply its y by 2 and add 740.");
 	});
 
+	test("maps a downscaled crop that extends past the right edge", () => {
+		const text = describeCoordinateMapping({ width: 90, height: 240 }, { width: 1080, height: 2400 }, { x: 900, y: 480, width: 360, height: 480 });
+		expect(text).toBe("Screenshot is 90x240 and shows the screen region at 900,480 sized 180x480. To tap something you see in this screenshot, multiply its x by 2 and add 900, multiply its y by 2 and add 480.");
+	});
+
+	test("clips both edges even when the requested and visible regions have the same aspect ratio", () => {
+		const text = describeCoordinateMapping({ width: 180, height: 200 }, { width: 1080, height: 2400 }, { x: 900, y: 2200, width: 360, height: 400 });
+		expect(text).toContain("sized 180x200");
+	});
+
+	test("maps a portrait crop on a rotated screen reported in portrait points", () => {
+		// The app is 852x393 points. Only 93 points of the requested height are visible.
+		const text = describeCoordinateMapping({ width: 120, height: 279 }, { width: 393, height: 852 }, { x: 100, y: 300, width: 40, height: 180 });
+		expect(text).toContain("sized 40x93");
+		expect(text).toContain("multiply its y by 0.333 and add 300");
+	});
+
+	test("keeps an in-bounds crop that only fits in landscape, allowing for resize rounding", () => {
+		const text = describeCoordinateMapping({ width: 85, height: 128 }, { width: 393, height: 852 }, { x: 600, y: 10, width: 200, height: 300 });
+		expect(text).toContain("sized 200x300");
+	});
+
+	test("uses the same integer region passed to mobilecli", () => {
+		const text = describeCoordinateMapping({ width: 300, height: 361 }, { width: 1080, height: 2400 }, { x: 99.7, y: 199.7, width: 300.1, height: 360.7 });
+		expect(text).toContain("at 100,200 sized 300x361");
+	});
+
+	test("omits the hint when the resized image cannot distinguish two different visible regions", () => {
+		expect(describeCoordinateMapping({ width: 1, height: 1 }, { width: 400, height: 800 }, { x: 300, y: 300, width: 120, height: 120 })).toBeNull();
+	});
+
+	test("omits the hint when the image disagrees with the clip and screen bounds are unknown", () => {
+		expect(describeCoordinateMapping({ width: 180, height: 480 }, { width: 0, height: 0 }, { x: 900, y: 480, width: 360, height: 480 })).toBeNull();
+	});
+
 	test("returns nothing when a clipped screenshot has no size", () => {
 		expect(describeCoordinateMapping({ width: 0, height: 0 }, { width: 1080, height: 2424 }, { x: 60, y: 740, width: 864, height: 1000 })).toBeNull();
 	});
