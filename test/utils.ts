@@ -65,6 +65,11 @@ test.describe("utils", () => {
 		test("should reject an empty string", () => {
 			expect(() => validatePackageName("")).toThrow();
 		});
+
+		test("should reject a leading hyphen, which would be parsed as an option", () => {
+			expect(() => validatePackageName("--help")).toThrow();
+			expect(() => validatePackageName("-v")).toThrow();
+		});
 	});
 
 	test.describe("validateLocale", () => {

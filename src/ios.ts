@@ -173,6 +173,7 @@ export class IosRobot implements Robot {
 	}
 
 	public async uninstallApp(bundleId: string): Promise<void> {
+		validatePackageName(bundleId);
 		await this.assertTunnelRunning();
 		try {
 			await this.ios("uninstall", "--bundleid", bundleId);
