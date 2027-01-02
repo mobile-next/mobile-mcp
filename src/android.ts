@@ -14,21 +14,89 @@ export interface AndroidDevice {
 
 interface UiAutomatorXmlNode {
 	node: UiAutomatorXmlNode[];
+	package?: string;
 	class?: string;
 	text?: string;
 	bounds?: string;
 	hint?: string;
 	focused?: string;
 	checkable?: string;
+	clickable?: string;
 	"content-desc"?: string;
 	"resource-id"?: string;
 }
 
-interface UiAutomatorXml {
-	hierarchy: {
-		node: UiAutomatorXmlNode;
-	};
+interface UiAutomatorWindow {
+	active?: string;
+	layer?: string;
+	type?: string;
+	hierarchy?: { node?: UiAutomatorXmlNode };
+	window?: UiAutomatorWindow[];
 }
+
+interface UiAutomatorXml {
+	hierarchy?: { node?: UiAutomatorXmlNode };
+	displays?: { display?: { window?: UiAutomatorWindow[] }[] };
+}
+
+const killedDumpError = (status?: number): ActionableError => {
+	const detail = status ? ` (exit ${status})` : "";
+	return new ActionableError(`UIAutomator was killed${detail}. Check whether another automation session is using this device`);
+};
+
+const parseWindowRoots = (output: string): UiAutomatorXmlNode[] => {
+	const declaration = output.indexOf("<?xml");
+	const start = declaration >= 0 ? declaration : output.indexOf("<");
+	if (start < 0) {
+		return [];
+	}
+
+	const parser = new xml.XMLParser({
+		ignoreAttributes: false,
+		attributeNamePrefix: "",
+		isArray: name => name === "window" || name === "display",
+	});
+
+	// Strip the status line after the closing tag and reject incomplete trees.
+	let dump: UiAutomatorXml;
+	try {
+		dump = parser.parse(output.slice(start, output.lastIndexOf(">") + 1), true);
+	} catch {
+		// Parser errors can include text from the screen.
+		return [];
+	}
+
+	// Older versions ignore --windows and return the original hierarchy.
+	if (dump.hierarchy?.node) {
+		return [dump.hierarchy.node];
+	}
+
+	const displays = dump.displays?.display?.map(display => display.window ?? []) ?? [];
+	const active = displays.flat().filter(window => window.active === "true");
+	const current = active[0];
+	if (active.length !== 1 || !current.hierarchy?.node) {
+		return [];
+	}
+
+	// Prefer explicit children: attached windows also appear at the top level.
+	let children = current.window ?? [];
+	const root = current.hierarchy.node;
+	if (!children.length && current.type === "TYPE_APPLICATION" && root.package && current.layer) {
+		// A focused menu can hide its parent from the dump, leaving a non-focusable
+		// submenu as a sibling. Only include windows above it in the same app and display.
+		const siblings = displays.find(windows => windows.includes(current)) ?? [];
+		children = siblings.filter(window => window.hierarchy?.node?.package === root.package && Number(window.layer) > Number(current.layer));
+	}
+	// Android can list attached windows back to front, even when they overlap.
+	// Keep dump order if the layers don't establish a reliable order.
+	const popups = children.flatMap(child =>
+		child.type === "TYPE_APPLICATION" && child.hierarchy?.node
+			? [{ node: child.hierarchy.node, layer: Number(child.layer?.trim() || NaN) }] : []);
+	if (popups.every(popup => Number.isInteger(popup.layer))) {
+		popups.sort((a, b) => b.layer - a.layer);
+	}
+	return [...popups.map(popup => popup.node), root];
+};
 
 const getAdbPath = (): string => {
 	const exeName = process.platform === "win32" ? "adb.exe" : "adb";
@@ -341,7 +409,10 @@ export class AndroidRobot implements Robot {
 			}
 		}
 
-		if (node.text || node["content-desc"] || node.hint || node["resource-id"] || node.checkable === "true") {
+		// Compose can expose an unlabelled button or a passive Button role
+		// alongside a tagged View. Only the former is a separate tap target.
+		const clickableButton = node.class === "android.widget.Button" && node.clickable === "true";
+		if (node.text || node["content-desc"] || node.hint || node["resource-id"] || node.checkable === "true" || clickableButton) {
 			const element: ScreenElement = {
 				type: node.class || "text",
 				text: node.text,
@@ -368,10 +439,8 @@ export class AndroidRobot implements Robot {
 	}
 
 	public async getElementsOnScreen(): Promise<ScreenElement[]> {
-		const parsedXml = await this.getUiAutomatorXml();
-		const hierarchy = parsedXml.hierarchy;
-		const elements = this.collectElements(hierarchy.node);
-		return elements;
+		const roots = this.getUiAutomatorRoots();
+		return roots.flatMap(root => this.collectElements(root));
 	}
 
 	public async terminateApp(packageName: string): Promise<void> {
@@ -485,31 +554,55 @@ export class AndroidRobot implements Robot {
 		return rotation === "0" ? "portrait" : "landscape";
 	}
 
-	private async getUiAutomatorDump(): Promise<string> {
-		for (let tries = 0; tries < 10; tries++) {
-			const dump = this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
-			// note: we're not catching other errors here. maybe we should check for <?xml
-			if (dump.includes("null root node returned by UiTestAutomationBridge")) {
-				// uncomment for debugging
-				// const screenshot = await this.getScreenshot();
-				// console.error("Failed to get UIAutomator XML. Here's a screenshot: " + screenshot.toString("base64"));
+	private getUiAutomatorRoots(): UiAutomatorXmlNode[] {
+		// Non-focusable popups are missing from the active root alone. Force a
+		// terminal so older devices can also write the XML to /dev/tty.
+		let withWindows = true;
+		let nullRoots = 0;
+		while (nullRoots < 10) {
+			let dump: string;
+			try {
+				dump = withWindows
+					? this.adb("shell", "-tt", "uiautomator", "dump", "--windows", "/dev/tty").toString()
+					: this.adb("exec-out", "uiautomator", "dump", "/dev/tty").toString();
+			} catch (error) {
+				// shell -tt propagates the remote exit status, but exec-out can
+				// return just "Killed" on stdout with exit status zero.
+				if ((error as { status?: number }).status === 137) {
+					throw killedDumpError(137);
+				}
+				// Only a buffer overflow is recoverable by requesting less data.
+				if (!withWindows || (error as NodeJS.ErrnoException).code !== "ENOBUFS") {
+					throw error;
+				}
+				withWindows = false;
 				continue;
 			}
 
-			return dump.substring(dump.indexOf("<?xml"));
+			if (dump.trim() === "Killed") {
+				throw killedDumpError();
+			}
+
+			// Retry a diagnostic, not a label quoting it inside the XML. Switching
+			// commands must not consume the last retry.
+			if (!dump.includes("<") && dump.includes("null root node returned by UiTestAutomationBridge")) {
+				nullRoots++;
+				continue;
+			}
+
+			const roots = parseWindowRoots(dump);
+			if (roots.length) {
+				return roots;
+			}
+
+			// Ask Android for the active root if the window dump is unavailable or ambiguous.
+			if (!withWindows) {
+				break;
+			}
+			withWindows = false;
 		}
 
 		throw new ActionableError("Failed to get UIAutomator XML");
-	}
-
-	private async getUiAutomatorXml(): Promise<UiAutomatorXml> {
-		const dump = await this.getUiAutomatorDump();
-		const parser = new xml.XMLParser({
-			ignoreAttributes: false,
-			attributeNamePrefix: "",
-		});
-
-		return parser.parse(dump) as UiAutomatorXml;
 	}
 
 	private getScreenElementRect(node: UiAutomatorXmlNode): ScreenElementRect {
