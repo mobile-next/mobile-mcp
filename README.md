@@ -227,6 +227,19 @@ Antigravity doesn't have a CLI command to add MCP servers, so add it manually. E
 </details>
 
 <details>
+<summary>AtomCode</summary>
+
+Use the AtomCode CLI to add the Mobile MCP server for all your projects:
+
+```bash
+atomcode mcp add --global mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
+
+Or add the standard config above to `~/.atomcode/mcp.json`. If AtomCode is already running, load it with `/mcp reload`.
+
+</details>
+
+<details>
 <summary>Cline</summary>
 
 To setup Cline, just add the json above to your MCP settings file.
