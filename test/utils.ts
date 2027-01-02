@@ -146,6 +146,16 @@ test.describe("utils", () => {
 			});
 		});
 
+		test("should reject a path in the home directory regardless of path casing on Windows", () => {
+			const home = os.homedir();
+			const variant = process.platform === "win32"
+				? home[0].toLowerCase() + home.slice(1)
+				: home;
+			whileRunningFrom(variant, () => {
+				expect(() => validateOutputPath(path.join(home, "mobile-mcp-test-output.png"))).toThrow();
+			});
+		});
+
 		test("should reject a path anywhere on disk when started from the filesystem root", () => {
 			const root = path.parse(process.cwd()).root;
 			whileRunningFrom(root, () => {
