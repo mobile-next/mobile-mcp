@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Taps, swipes, typing, button presses, `mobile_open_url` and `mobile_launch_app` wait for the screen to settle and report what changed: nothing, new content, a new screen, a dialog, or a scroll, plus what received the touch, the typed field's value and a short diff of elements. Turn it off with `feedback: false` or `MOBILEMCP_ACTION_FEEDBACK=0` ([#535](https://github.com/mobile-next/mobile-mcp/pull/535))
+
 ## [1.0.26](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.26) (2027-01-02)
 * Chore: Upgrade `mobilewright` to 1.7.0, which brings mobilecli 1.0.33 ([#667](https://github.com/mobile-next/mobile-mcp/pull/667))
 * Fix: Android `mobile_list_available_devices` lists an Android 11 emulator under its AVD name, as newer ones are. Its adb serial, such as `emulator-5554`, no longer works as a device id ([mobilecli#750](https://github.com/mobile-next/mobilecli/pull/750)), reported by [@YichengQiao](https://github.com/YichengQiao), thanks to [@wswebcreation](https://github.com/wswebcreation)
