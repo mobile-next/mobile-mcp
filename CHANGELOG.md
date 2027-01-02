@@ -1,3 +1,8 @@
+## [1.0.26](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.26) (2027-01-02)
+* Chore: Upgrade `mobilewright` to 1.7.0, which brings mobilecli 1.0.33 ([#667](https://github.com/mobile-next/mobile-mcp/pull/667))
+* Fix: Android `mobile_list_available_devices` lists an Android 11 emulator under its AVD name, as newer ones are. Its adb serial, such as `emulator-5554`, no longer works as a device id ([mobilecli#750](https://github.com/mobile-next/mobilecli/pull/750)), reported by [@YichengQiao](https://github.com/YichengQiao), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Fix: Android `mobile_type_keys` takes `\b` and `\x7F` anywhere in the text, and presses Backspace and forward delete for them. Text such as `hello\b\b` failed before ([mobilecli#782](https://github.com/mobile-next/mobilecli/pull/782))
+
 ## [1.0.25](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.25) (2026-12-30)
 * Chore: Upgrade `mobilewright` to 1.6.0, which brings mobilecli 1.0.32 ([#634](https://github.com/mobile-next/mobile-mcp/pull/634), [#660](https://github.com/mobile-next/mobile-mcp/pull/660))
 * Fix: iOS `mobile_type_keys` no longer crashes the agent on text that contains `%` ([GHSA-28xg-p2fw-5rh8](https://github.com/mobile-next/mobilecli/security/advisories/GHSA-28xg-p2fw-5rh8)), thanks to [@a1573595](https://github.com/a1573595)
