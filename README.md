@@ -128,7 +128,7 @@ How we help to scale mobile automation:
 - **`mobile_double_tap_on_screen`** - Double-tap at specific coordinates or on an element by its ref
 - **`mobile_long_press_on_screen_at_coordinates`** - Long press at specific coordinates or on an element by its ref
 - **`mobile_drag_on_screen`** - Drag from one point or element ref to another, with an optional hold before moving
-- **`mobile_swipe_on_screen`** - Swipe in any direction (up, down, left, right)
+- **`mobile_swipe_on_screen`** - Swipe up, down, left or right. On the default backend, a centered swipe stays within the middle 60% of the screen and travels at most 400 pixels on Android or 400 points on iOS.
 - **`mobile_start_screen_recording`** - Start recording the device screen to a video file
 - **`mobile_stop_screen_recording`** - Stop the active screen recording and save the video
 

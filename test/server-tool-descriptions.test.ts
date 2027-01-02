@@ -76,6 +76,12 @@ test("lets mobile_type_keys be called without submit", async () => {
 	expect(typeKeys.inputSchema.properties!.submit.description).toContain("Defaults to false");
 });
 
+test("describes the range and distance cap for a centered swipe", async () => {
+	const swipe = findTool(await listToolDefinitions(), "mobile_swipe_on_screen");
+	expect(swipe.description).toContain("middle 60%");
+	expect(swipe.description).toContain("up to 400");
+});
+
 test("lets every tap gesture target an element ref instead of coordinates", async () => {
 	const tools = await listToolDefinitions();
 

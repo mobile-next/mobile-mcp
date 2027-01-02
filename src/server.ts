@@ -960,7 +960,7 @@ export const createMcpServer = (): McpServer => {
 	tool(
 		"mobile_swipe_on_screen",
 		"Swipe Screen",
-		"Swipe on the screen",
+		"Swipe on the screen. A centered swipe stays within the middle 60% of the screen and travels up to 400 pixels on Android or 400 points on iOS. Legacy robots use the full middle 60%.",
 		{
 			device: z.string().describe("The device identifier to use. Use mobile_list_available_devices to find which devices are available to you."),
 			direction: z.enum(["up", "down", "left", "right"]).describe("The direction to swipe"),
