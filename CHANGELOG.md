@@ -1,3 +1,6 @@
+## Unreleased
+* Feat: Lease local devices with `mobile_lease_device`, `mobile_renew_lease`, `mobile_release_lease` and `mobile_list_leases`, so several agents on one machine can share its devices without driving the same one. A lease handle works as the `device` of every tool, and devices nobody leased work as before ([#536](https://github.com/mobile-next/mobile-mcp/pull/536))
+
 ## [1.0.26](https://github.com/mobile-next/mobile-mcp/releases/tag/1.0.26) (2027-01-02)
 * Chore: Upgrade `mobilewright` to 1.7.0, which brings mobilecli 1.0.33 ([#667](https://github.com/mobile-next/mobile-mcp/pull/667))
 * Fix: Android `mobile_list_available_devices` lists an Android 11 emulator under its AVD name, as newer ones are. Its adb serial, such as `emulator-5554`, no longer works as a device id ([mobilecli#750](https://github.com/mobile-next/mobilecli/pull/750)), reported by [@YichengQiao](https://github.com/YichengQiao), thanks to [@wswebcreation](https://github.com/wswebcreation)
