@@ -50,6 +50,10 @@ const formatElementAsText = (element: ScreenElement): string => {
 		parts.push("checked");
 	}
 
+	if (element.clickable) {
+		parts.push("clickable");
+	}
+
 	if (element.enabled === false) {
 		parts.push("disabled");
 	}
@@ -87,6 +91,10 @@ const formatElementAsJson = (element: ScreenElement): any => {
 		out.checked = true;
 	}
 
+	if (element.clickable) {
+		out.clickable = true;
+	}
+
 	if (element.enabled === false) {
 		out.enabled = false;
 	}
@@ -94,7 +102,7 @@ const formatElementAsJson = (element: ScreenElement): any => {
 	return out;
 };
 
-const TEXT_HEADER = "One element per line: @ref Type text= label= name= value= id= at=x,y size=WxH [focused] [selected] [checked] [disabled]";
+const TEXT_HEADER = "One element per line: @ref Type text= label= name= value= id= at=x,y size=WxH [focused] [selected] [checked] [clickable] [disabled]";
 
 export const formatElements = (elements: ScreenElement[], format: ElementsFormat): string => {
 	if (format === "json") {

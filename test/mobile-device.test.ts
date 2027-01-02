@@ -221,6 +221,18 @@ test.describe("MobileDevice", () => {
 			expect(elements[1].selected).toBeUndefined();
 		});
 
+		test("getElementsOnScreen keeps clickable on the reported node only", async () => {
+			const rect = { x: 0, y: 0, width: 100, height: 40 };
+			const dump = { status: "ok", data: { elements: [{
+				type: "android.widget.FrameLayout", rect, clickable: true,
+				children: [{ type: "android.widget.TextView", rect, text: "Expand" }],
+			}] } };
+			const { device } = createMockMobileDevice(JSON.stringify(dump));
+
+			const elements = await device.getElementsOnScreen();
+			expect(elements.map(e => e.clickable)).toEqual([true, undefined]);
+		});
+
 		test("getElementsOnScreen should return no elements for an empty hierarchy", async () => {
 			const { device } = createMockMobileDevice(JSON.stringify({ status: "ok", data: { elements: [] } }));
 			await expect(device.getElementsOnScreen()).resolves.toEqual([]);
