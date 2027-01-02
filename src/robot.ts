@@ -89,7 +89,7 @@ export interface LaunchAppOptions {
 
 export interface Robot {
 	/**
-	 * Get the screen size of the device in pixels.
+	 * Get the reported screen size in Android pixels or iOS points.
 	 */
 	getScreenSize(): Promise<ScreenSize>;
 
