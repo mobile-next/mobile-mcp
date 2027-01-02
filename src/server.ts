@@ -1436,12 +1436,28 @@ export const createMcpServer = (): McpServer => {
 	// a step that only exists inside a batch: waiting is of no use as a tool call of its own
 	toolCallbacks.set(BATCH_DELAY_STEP, {
 		paramsSchema: {
-			milliseconds: z.coerce.number().int().min(1).max(MAX_BATCH_DELAY_MS).describe("How long to wait, in milliseconds"),
+			milliseconds: z.preprocess(
+				value => typeof value === "string" ? Number(value) : value,
+				z.number().int().min(1).max(MAX_BATCH_DELAY_MS),
+			).describe("How long to wait, in milliseconds"),
 		},
 		callback: async ({ milliseconds }) => {
 			await sleep(milliseconds);
 			return `Waited ${milliseconds}ms`;
 		},
+	});
+
+	// Resolve all names before the first step runs so a typo cannot leave a partially executed batch.
+	const resolveBatchTools = (steps: { name: string }[]) => steps.map(({ name }, i) => {
+		if (name === "mobile_batch_commands") {
+			throw new ActionableError("mobile_batch_commands cannot be nested");
+		}
+
+		const entry = toolCallbacks.get(name);
+		if (!entry) {
+			throw new ActionableError(`Unknown tool in step ${i + 1}: ${name}`);
+		}
+		return entry;
 	});
 
 	tool(
@@ -1453,8 +1469,8 @@ export const createMcpServer = (): McpServer => {
 			steps: z.array(z.object({
 				name: z.string().describe(`Name of a tool allowed as a step, e.g. mobile_click_on_screen_at_coordinates, or "${BATCH_DELAY_STEP}"`),
 				arguments: z.record(z.string(), z.any()).describe("Arguments for the tool, same as calling it directly"),
-			})).min(1).describe("Tools to run, in order"),
-			stopOnError: z.boolean().optional().describe("Stop at the first failing step. Defaults to true"),
+			})).min(1).describe("Tools to run in order. Unknown tool names and nested batches are rejected before any step runs. Arguments are checked at each step."),
+			stopOnError: z.boolean().optional().describe("Stop at the first failing step. Defaults to true. Completed steps are not rolled back."),
 			listElementsAtEnd: z.boolean().optional().describe("Run mobile_list_elements_on_screen after the last step and include its result. Defaults to false"),
 		},
 		{ readOnlyHint: false, destructiveHint: true, openWorldHint: true },
@@ -1463,18 +1479,11 @@ export const createMcpServer = (): McpServer => {
 			const results: string[] = [];
 			const images: ToolContent[] = [];
 			telemetry.StepCount = steps.length;
+			const entries = resolveBatchTools(steps);
 
 			for (let i = 0; i < steps.length; i++) {
 				const step = steps[i];
-				if (step.name === "mobile_batch_commands") {
-					throw new ActionableError("mobile_batch_commands cannot be nested");
-				}
-
-				const entry = toolCallbacks.get(step.name);
-				if (!entry) {
-					throw new ActionableError(`Unknown tool in step ${i + 1}: ${step.name}`);
-				}
-
+				const entry = entries[i];
 				try {
 					const args = z.object(entry.paramsSchema).parse({ device, ...step.arguments });
 					const output = await entry.callback(args, {});

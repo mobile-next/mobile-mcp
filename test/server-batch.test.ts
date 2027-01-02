@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { Mobilecli } from "../src/mobilecli";
 import { createMcpServer } from "../src/server";
 
 const createConnectedClient = async () => {
@@ -21,6 +22,56 @@ test("rejects a step that names an unknown tool", async () => {
 	const client = await createConnectedClient();
 	const text = await runBatch(client, { device: "nope", steps: [{ name: "mobile_does_not_exist", arguments: {} }] });
 	expect(text).toContain("Unknown tool in step 1: mobile_does_not_exist");
+});
+
+for (const { name, message, stopOnError } of [
+	{ name: "mobile_does_not_exist", message: "Unknown tool in step 2: mobile_does_not_exist", stopOnError: true },
+	{ name: "mobile_batch_commands", message: "mobile_batch_commands cannot be nested", stopOnError: false },
+]) {
+	test(`rejects ${name} in step 2 before running step 1`, async () => {
+		const client = await createConnectedClient();
+		const original = Mobilecli.prototype.executeCommand;
+		const commands: string[][] = [];
+		Mobilecli.prototype.executeCommand = args => {
+			commands.push(args);
+			throw new Error("Unexpected device lookup");
+		};
+
+		try {
+			const result = await client.callTool({
+				name: "mobile_batch_commands",
+				arguments: {
+					device: "nope",
+					stopOnError,
+					steps: [
+						{ name: "mobile_click_on_screen_at_coordinates", arguments: { x: 1, y: 1 } },
+						{ name, arguments: {} },
+					],
+				},
+			});
+			expect(commands).toEqual([]);
+			expect(result.isError).toBe(true);
+			expect(result.content).toEqual([{ type: "text", text: expect.stringContaining(message) }]);
+		} finally {
+			Mobilecli.prototype.executeCommand = original;
+		}
+	});
+}
+
+test("checks arguments at each step and keeps earlier results on failure", async () => {
+	const client = await createConnectedClient();
+	const wait = { name: "delay", arguments: { milliseconds: 1 } };
+	const steps = [wait, { name: "delay", arguments: {} }, wait];
+
+	const stopped = await runBatch(client, { device: "nope", steps });
+	expect(stopped).toContain("Step 1 (delay): Waited 1ms");
+	expect(stopped).toContain("Step 2 (delay) failed");
+	expect(stopped).not.toContain("Step 3");
+
+	const continued = await runBatch(client, { device: "nope", steps, stopOnError: false });
+	expect(continued).toContain("Step 1 (delay): Waited 1ms");
+	expect(continued).toContain("Step 2 (delay) failed");
+	expect(continued).toContain("Step 3 (delay): Waited 1ms");
 });
 
 test("continues past failing steps when stopOnError is false", async () => {
@@ -105,6 +156,21 @@ test("waits for the given time on a delay step", async () => {
 
 	expect(text).toContain("Step 1 (delay): Waited 200ms");
 	expect(elapsed).toBeGreaterThanOrEqual(200);
+});
+
+test("invalid delay types fail the step and respect stopOnError", async () => {
+	const client = await createConnectedClient();
+	const wait = (milliseconds: unknown) => ({ name: "delay", arguments: { milliseconds } });
+	for (const value of [true, [80]]) {
+		const steps = [wait(value), wait(" 1 ")];
+		const stopped = await runBatch(client, { device: "nope", steps });
+		expect(stopped).toContain("Step 1 (delay) failed");
+		expect(stopped).not.toContain("Step 2");
+
+		const continued = await runBatch(client, { device: "nope", steps, stopOnError: false });
+		expect(continued).toContain("Step 1 (delay) failed");
+		expect(continued).toContain("Step 2 (delay): Waited 1ms");
+	}
 });
 
 test("fails a delay step that is longer than the allowed maximum", async () => {
