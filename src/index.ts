@@ -4,9 +4,10 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createMcpServer, getAgentVersion, getPackageName, getSdkVersion, getServerName } from "./server";
+import { formatListenHost, parseListenAddress } from "./listen";
 import { error } from "./logger";
 import { Request, Response } from "express";
-import { program } from "commander";
+import { Command } from "commander";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 type InstallOptions = { yes?: boolean };
@@ -83,7 +84,7 @@ const startHttpServer = async (host: string, port: number) => {
 	app.delete("/mcp", methodNotAllowed);
 
 	app.listen(port, host, () => {
-		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${host}:${port}/mcp`);
+		error(`${getServerName()} ${getAgentVersion()} streamable http server listening on http://${formatListenHost(host)}:${port}/mcp`);
 	});
 };
 
@@ -155,40 +156,29 @@ const installIntoDetectedClients = async (options: InstallOptions) => {
 	}
 };
 
-const startServer = async () => {
-	const options = program.opts();
-
+const startServer = async (options: { listen?: string }) => {
 	if (options.listen) {
 		const listen = (options.listen as string).trim();
-		const lastColon = listen.lastIndexOf(":");
-		let host = "localhost";
-		let rawPort: string;
-
-		if (lastColon > 0) {
-			host = listen.substring(0, lastColon);
-			rawPort = listen.substring(lastColon + 1);
-		} else {
-			rawPort = listen;
-		}
-
-		const port = Number.parseInt(rawPort, 10);
-		if (!host || !rawPort || !Number.isInteger(port) || port < 1 || port > 65535) {
+		const parsed = parseListenAddress(listen);
+		if (!parsed) {
 			error(`Invalid --listen value "${listen}". Expected [host:]port with port 1-65535.`);
 			process.exit(1);
+			return;
 		}
 
-		await startHttpServer(host, port);
+		await startHttpServer(parsed.host, parsed.port);
 	} else {
 		await startStdioServer();
 	}
 };
 
 const main = async () => {
+	const program = new Command();
 	program
 		.version(getAgentVersion())
 		.option("--listen <listen>", "Start Streamable HTTP server on [host:]port")
 		.option("--stdio", "Start stdio server (default)")
-		.action(startServer);
+		.action(() => startServer(program.opts()));
 
 	program
 		.command("install")
